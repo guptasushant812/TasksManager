@@ -403,8 +403,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     }, 40);
   }, [effectiveTimedOut]);
 
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePasswordSubmit = async (e?: React.FormEvent | React.SyntheticEvent) => {
+    if (e && e.preventDefault) e.preventDefault();
     const trimmed = password.trim();
     if (!trimmed || isVerifying || isUnlocking) return;
 
@@ -570,7 +570,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
               </p>
             </div>
 
-            <form onSubmit={handlePasswordSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div>
                 <label
                   htmlFor="timeout-passcode"
@@ -582,15 +582,24 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                   <input
                     ref={timeoutInputRef}
                     id="timeout-passcode"
+                    name="workspace-pin"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Enter passcode..."
                     value={password}
+                    autoComplete="one-time-code"
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     onChange={(e) => {
                       setPassword(e.target.value);
                       setError(false);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handlePasswordSubmit();
+                      } else if (e.key === 'Escape') {
                         e.preventDefault();
                         setPassword('');
                         setError(false);
@@ -645,7 +654,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
               </div>
 
               <button
-                type="submit"
+                type="button"
+                onClick={() => handlePasswordSubmit()}
                 disabled={isVerifying || isUnlocking}
                 className="btn btn-primary"
                 style={{
@@ -664,7 +674,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
               >
                 {isUnlocking ? 'Resuming...' : isVerifying ? 'Verifying...' : 'Continue Session'}
               </button>
-            </form>
+            </div>
 
           </div>
         </div>
@@ -750,7 +760,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
               </p>
             </div>
 
-            <form onSubmit={handlePasswordSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div>
                 <label
                   htmlFor="workspace-password"
@@ -762,15 +772,24 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                   <input
                     ref={inputRef}
                     id="workspace-password"
+                    name="workspace-pin"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Enter passcode..."
                     value={password}
+                    autoComplete="one-time-code"
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    data-form-type="other"
                     onChange={(e) => {
                       setPassword(e.target.value);
                       setError(false);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handlePasswordSubmit();
+                      } else if (e.key === 'Escape') {
                         e.preventDefault();
                         setPassword('');
                         setError(false);
@@ -824,7 +843,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                 )}
               </div>
               <button
-                type="submit"
+                type="button"
+                onClick={() => handlePasswordSubmit()}
                 disabled={isVerifying || isUnlocking}
                 className="btn btn-primary"
                 style={{
@@ -843,7 +863,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
               >
                 {isUnlocking ? 'Unlocking...' : isVerifying ? 'Verifying...' : 'Unlock Workspace'}
               </button>
-            </form>
+            </div>
 
           </div>
         </div>
