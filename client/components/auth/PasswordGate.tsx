@@ -47,6 +47,12 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   const effectiveLocked = !isPublic && (mounted && syncStatus ? syncStatus.isLocked : isLocked);
   const effectiveTimedOut = effectiveLocked && (syncStatus ? syncStatus.isTimedOut : isTimedOut);
 
+  const isTextSecuritySupported =
+    mounted &&
+    typeof window !== 'undefined' &&
+    ('WebkitTextSecurity' in document.documentElement.style ||
+      Boolean(window.CSS && CSS.supports('-webkit-text-security', 'disc')));
+
   const inputRef = useRef<HTMLInputElement>(null);
   const timeoutInputRef = useRef<HTMLInputElement>(null);
   const timeoutTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -293,11 +299,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       // 3. Enter: Trigger unlock if not already focused on submit button or input
       if (e.key === 'Enter') {
         if (document.activeElement !== activeInput) {
-          const submitBtn = document.querySelector('form button[type="submit"]') as HTMLButtonElement | null;
-          if (submitBtn && !submitBtn.disabled) {
-            e.preventDefault();
-            submitBtn.click();
-          }
+          e.preventDefault();
+          handlePasswordSubmit();
         }
       }
     };
@@ -582,11 +585,11 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                   <input
                     ref={timeoutInputRef}
                     id="timeout-passcode"
-                    name="workspace-pin"
-                    type={showPassword ? 'text' : 'password'}
+                    name="workspace-unlock-code"
+                    type={isTextSecuritySupported ? 'text' : (showPassword ? 'text' : 'password')}
                     placeholder="Enter passcode..."
                     value={password}
-                    autoComplete="one-time-code"
+                    autoComplete="off"
                     data-1p-ignore="true"
                     data-lpignore="true"
                     data-bwignore="true"
@@ -617,7 +620,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                       opacity: isVerifying || isUnlocking ? 0.7 : 1,
                       userSelect: 'text',
                       WebkitUserSelect: 'text',
-                    }}
+                      WebkitTextSecurity: isTextSecuritySupported && !showPassword ? 'disc' : undefined,
+                    } as React.CSSProperties}
                     autoFocus
                   />
                   <button
@@ -763,7 +767,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div>
                 <label
-                  htmlFor="workspace-password"
+                  htmlFor="workspace-passcode"
                   style={{ display: 'block', fontSize: 12, fontWeight: 650, color: 'var(--text-secondary)', marginBottom: 6, userSelect: 'none', WebkitUserSelect: 'none' }}
                 >
                   Passcode
@@ -771,12 +775,12 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                 <div style={{ position: 'relative' }}>
                   <input
                     ref={inputRef}
-                    id="workspace-password"
-                    name="workspace-pin"
-                    type={showPassword ? 'text' : 'password'}
+                    id="workspace-passcode"
+                    name="workspace-unlock-code"
+                    type={isTextSecuritySupported ? 'text' : (showPassword ? 'text' : 'password')}
                     placeholder="Enter passcode..."
                     value={password}
-                    autoComplete="one-time-code"
+                    autoComplete="off"
                     data-1p-ignore="true"
                     data-lpignore="true"
                     data-bwignore="true"
@@ -807,7 +811,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                       opacity: isVerifying || isUnlocking ? 0.7 : 1,
                       userSelect: 'text',
                       WebkitUserSelect: 'text',
-                    }}
+                      WebkitTextSecurity: isTextSecuritySupported && !showPassword ? 'disc' : undefined,
+                    } as React.CSSProperties}
                     autoFocus
                   />
                   <button
