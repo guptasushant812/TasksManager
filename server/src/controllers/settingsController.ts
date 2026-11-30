@@ -3,7 +3,7 @@ import Settings from '../models/Settings';
 import AuthSession from '../models/AuthSession';
 import LoginAttempt from '../models/LoginAttempt';
 import { parseClientInfo } from '../utils/deviceParser';
-import { invalidateSessionCache, parseCookies } from '../middleware/sessionValidator';
+import { invalidateSessionCache, parseCookies, setActiveSessionCache } from '../middleware/sessionValidator';
 import {
   hashPassword,
   verifyPassword,
@@ -27,23 +27,31 @@ function extractRequestToken(req: Request): string | undefined {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
 
-// In-memory cache for passwordUpdatedAt to avoid redundant DB queries on every request
+// In-memory cache for password hash and passwordUpdatedAt to avoid redundant DB queries on every request
+let cachedPasswordHash: string | null = null;
 let cachedPasswordUpdatedAt: Date | null = null;
 let lastPasswordCacheTime = 0;
 
-export async function getCachedPasswordUpdatedAt(): Promise<Date | null> {
+export async function getCachedPasswordInfo(): Promise<{ hash: string | null; updatedAt: Date | null }> {
   const now = Date.now();
-  if (cachedPasswordUpdatedAt && now - lastPasswordCacheTime < 15000) {
-    return cachedPasswordUpdatedAt;
+  if (cachedPasswordHash && now - lastPasswordCacheTime < 30000) {
+    return { hash: cachedPasswordHash, updatedAt: cachedPasswordUpdatedAt };
   }
-  const settings = await Settings.findOne({}, 'passwordUpdatedAt').lean();
+  const settings = await Settings.findOne({}, 'masterPasswordHash passwordUpdatedAt').lean();
+  cachedPasswordHash = settings?.masterPasswordHash || null;
   cachedPasswordUpdatedAt = settings?.passwordUpdatedAt ? new Date(settings.passwordUpdatedAt) : null;
   lastPasswordCacheTime = now;
-  return cachedPasswordUpdatedAt;
+  return { hash: cachedPasswordHash, updatedAt: cachedPasswordUpdatedAt };
 }
 
-export function invalidatePasswordCache(newDate?: Date | null): void {
-  cachedPasswordUpdatedAt = newDate || null;
+export async function getCachedPasswordUpdatedAt(): Promise<Date | null> {
+  const info = await getCachedPasswordInfo();
+  return info.updatedAt;
+}
+
+export function invalidatePasswordCache(newDate?: Date | null, newHash?: string | null): void {
+  cachedPasswordUpdatedAt = newDate !== undefined ? newDate : null;
+  cachedPasswordHash = newHash !== undefined ? newHash : null;
   lastPasswordCacheTime = Date.now();
 }
 
@@ -174,19 +182,25 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     }
 
     const trimmed = password.trim();
-    let settings = await Settings.findOne();
-    if (!settings) {
-      settings = await Settings.create({});
-    }
 
-    let storedHash = settings.masterPasswordHash;
+    // Fast memory check for password hash
+    let { hash: storedHash, updatedAt: cachedUpdatedAt } = await getCachedPasswordInfo();
+
     if (!storedHash) {
-      const defaultPassword = process.env.INITIAL_MASTER_PASSWORD || 'Sun123@';
-      storedHash = hashPassword(defaultPassword);
-      settings.masterPasswordHash = storedHash;
-      settings.passwordUpdatedAt = new Date();
-      await settings.save();
-      invalidatePasswordCache(settings.passwordUpdatedAt);
+      let settings = await Settings.findOne();
+      if (!settings) {
+        settings = await Settings.create({});
+      }
+      storedHash = settings.masterPasswordHash || null;
+      if (!storedHash) {
+        const defaultPassword = process.env.INITIAL_MASTER_PASSWORD || 'Sun123@';
+        storedHash = hashPassword(defaultPassword);
+        settings.masterPasswordHash = storedHash;
+        settings.passwordUpdatedAt = new Date();
+        await settings.save();
+      }
+      cachedUpdatedAt = settings.passwordUpdatedAt ? new Date(settings.passwordUpdatedAt) : null;
+      invalidatePasswordCache(cachedUpdatedAt, storedHash);
     }
 
     const isValid = verifyPassword(trimmed, storedHash);
@@ -194,7 +208,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     if (!isValid) {
       const failResult = recordFailedAttempt(clientInfo.ipAddress);
 
-      await LoginAttempt.create({
+      LoginAttempt.create({
         ipAddress: clientInfo.ipAddress,
         userAgent: req.headers['user-agent'] || '',
         browser: clientInfo.browser,
@@ -228,12 +242,13 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
 
     // Auto-upgrade legacy hash to modern scrypt hash seamlessly
     if (!storedHash.startsWith('scrypt:')) {
-      settings.masterPasswordHash = hashPassword(trimmed);
-      await settings.save();
+      const upgradedHash = hashPassword(trimmed);
+      Settings.updateOne({}, { $set: { masterPasswordHash: upgradedHash } }).catch(() => {});
+      invalidatePasswordCache(cachedUpdatedAt, upgradedHash);
     }
 
-    // Record successful login attempt
-    await LoginAttempt.create({
+    // Record successful login attempt asynchronously
+    LoginAttempt.create({
       ipAddress: clientInfo.ipAddress,
       userAgent: req.headers['user-agent'] || '',
       browser: clientInfo.browser,
@@ -248,6 +263,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     const parsedTimeout = typeof timeoutMs === 'number' && timeoutMs >= 0 ? timeoutMs : 900000;
     const parsedMaxSession = typeof maxSessionMs === 'number' && maxSessionMs > 0 ? maxSessionMs : (parsedTimeout > 0 ? parsedTimeout * 3 : 0);
     const expiresAt = parsedMaxSession > 0 ? new Date(Date.now() + parsedMaxSession) : (parsedTimeout > 0 ? new Date(Date.now() + parsedTimeout) : null);
+    const now = new Date();
 
     const newSession = await AuthSession.create({
       sessionToken,
@@ -256,24 +272,32 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
       browser: clientInfo.browser,
       os: clientInfo.os,
       device: clientInfo.device,
-      loginAt: new Date(),
-      lastActiveAt: new Date(),
+      loginAt: now,
+      lastActiveAt: now,
       expiresAt,
       status: 'active',
       logoutReason: null,
+    });
+
+    // Populate memory cache immediately so subsequent client requests resolve in 0ms
+    setActiveSessionCache(sessionToken, {
+      status: 'active',
+      expiresAt: expiresAt ? expiresAt.getTime() : null,
+      loginAt: now.getTime(),
+      cachedAt: Date.now(),
     });
 
     // Set secure HTTP-only cookie on response for maximum browser security
     const cookieMaxAge = parsedMaxSession > 0 ? parsedMaxSession : (parsedTimeout > 0 ? parsedTimeout : 24 * 60 * 60 * 1000);
     res.cookie('tasksmanager_session_token', newSession.sessionToken, getSessionCookieOptions(cookieMaxAge));
 
-    const passwordUpdatedAt = settings.passwordUpdatedAt ? new Date(settings.passwordUpdatedAt).toISOString() : null;
+    const passwordUpdatedAt = cachedUpdatedAt ? cachedUpdatedAt.toISOString() : null;
 
     res.json({
       valid: true,
       sessionToken: newSession.sessionToken,
       passwordUpdatedAt,
-      loginAt: newSession.loginAt.toISOString(),
+      loginAt: now.toISOString(),
     });
   } catch (err) {
     next(err);
@@ -369,7 +393,7 @@ export async function updateMasterPassword(req: Request, res: Response, next: Ne
     settings.passwordUpdatedAt = updatedAt;
     await settings.save();
 
-    invalidatePasswordCache(updatedAt);
+    invalidatePasswordCache(updatedAt, newHash);
     invalidateSessionCache();
 
     // Invalidate all existing active sessions immediately

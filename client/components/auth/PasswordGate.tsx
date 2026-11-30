@@ -462,22 +462,19 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <div
-        suppressHydrationWarning
-        style={{
-          display: effectiveLocked ? 'none' : 'flex',
-          width: '100%',
-          height: '100dvh',
-          minWidth: 0,
-          visibility: effectiveLocked ? 'hidden' : 'visible',
-          pointerEvents: effectiveLocked ? 'none' : 'auto',
-          userSelect: effectiveLocked ? 'none' : 'auto',
-          transition: 'opacity 0.2s var(--ease-out)',
-        }}
-        {...(effectiveLocked ? { 'aria-hidden': 'true', tabIndex: -1 } : {})}
-      >
-        {children}
-      </div>
+      {!effectiveLocked && (
+        <div
+          suppressHydrationWarning
+          style={{
+            display: 'flex',
+            width: '100%',
+            height: '100dvh',
+            minWidth: 0,
+          }}
+        >
+          {children}
+        </div>
+      )}
 
       {/* Session Timeout Modal */}
       {effectiveLocked && effectiveTimedOut && (

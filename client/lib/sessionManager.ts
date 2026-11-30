@@ -327,11 +327,7 @@ export function unlockSession(
     localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES, expiresAt.toString());
     localStorage.setItem(STORAGE_KEYS.SESSION_TOKEN, token);
 
-    // Only fresh logins establish a new session login timestamp.
-    // Continuing from Session Timeout preserves the original login timestamp.
-    if (!isResume || !localStorage.getItem(STORAGE_KEYS.LOGIN_TIME)) {
-      localStorage.setItem(STORAGE_KEYS.LOGIN_TIME, now.toString());
-    }
+    localStorage.setItem(STORAGE_KEYS.LOGIN_TIME, now.toString());
 
     if (passwordUpdatedAt) {
       localStorage.setItem(STORAGE_KEYS.PASSWORD_UPDATED_AT, passwordUpdatedAt);

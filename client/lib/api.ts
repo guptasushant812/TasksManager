@@ -55,6 +55,12 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
         const isVerifyEndpoint = path.includes('/verify-password');
 
         if (!isVerifyEndpoint) {
+          // If a newer session token was established while this request was in flight, ignore the stale 401
+          const currentStoredToken = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
+          if (sessionToken && currentStoredToken && sessionToken !== currentStoredToken) {
+            throw new Error(err.message || 'Stale session request discarded');
+          }
+
           if (isPasswordChanged) {
             lockSession('manual');
             localStorage.removeItem(STORAGE_KEYS.PASSWORD_UPDATED_AT);

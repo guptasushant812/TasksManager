@@ -3,7 +3,7 @@ import { getCachedPasswordUpdatedAt } from '../controllers/settingsController';
 import { isOriginAllowed, getSessionCookieOptions } from '../utils/security';
 import AuthSession from '../models/AuthSession';
 
-interface CachedSession {
+export interface CachedSession {
   status: 'active' | 'logged_out' | 'expired' | 'revoked';
   expiresAt: number | null;
   loginAt: number;
@@ -12,6 +12,10 @@ interface CachedSession {
 }
 
 const activeSessionCache = new Map<string, CachedSession>();
+
+export function setActiveSessionCache(token: string, sessionData: CachedSession): void {
+  activeSessionCache.set(token, sessionData);
+}
 
 export function invalidateSessionCache(token?: string): void {
   if (token) {
@@ -91,28 +95,7 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
     }
   }
 
-  // 1. Verify password freshness against server to catch global credential updates
-  const clientUpdatedAt = req.headers['x-password-updated-at'];
-  if (typeof clientUpdatedAt === 'string' && clientUpdatedAt.trim()) {
-    try {
-      const clientTime = new Date(clientUpdatedAt).getTime();
-      if (!isNaN(clientTime)) {
-        const serverUpdatedAt = await getCachedPasswordUpdatedAt();
-        if (serverUpdatedAt) {
-          const serverTime = serverUpdatedAt.getTime();
-          if (serverTime > clientTime + 1000) {
-            res.status(401).json({
-              error: 'PASSWORD_CHANGED',
-              message: 'Master password has been updated. Please unlock with your new password.',
-            });
-            return;
-          }
-        }
-      }
-    } catch {}
-  }
-
-  // 2. Extract and reconcile session tokens across Cookie, Header, and Bearer
+  // Extract and reconcile session tokens across Cookie, Header, and Bearer
   const cookies = parseCookies(req.headers.cookie);
   const cookieToken = cookies['tasksmanager_session_token'];
   const headerToken = req.headers['x-session-token'];
