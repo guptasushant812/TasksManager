@@ -350,29 +350,30 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
                 />
               </div>
 
-              <div className="fu-modal-grid">
-                <div className="fu-field-group">
-                  <label className="label" htmlFor="fu-next-action">Next Action</label>
-                  <input
-                    id="fu-next-action"
-                    className="input fu-input"
-                    type="text"
-                    placeholder="What should happen next"
-                    value={data.nextAction}
-                    onChange={(e) => handleChange('nextAction', e.target.value)}
-                  />
-                </div>
-                <div className="fu-field-group">
-                  <label className="label" htmlFor="fu-next-date">Next Follow-Up Date</label>
-                  <input
-                    id="fu-next-date"
-                    className="input fu-input"
-                    type="date"
-                    value={data.nextFollowUpDate}
-                    onChange={(e) => handleChange('nextFollowUpDate', e.target.value)}
-                    onClick={(e) => 'showPicker' in e.currentTarget && (e.currentTarget as any).showPicker()}
-                  />
-                </div>
+              <div className="fu-field-group">
+                <label className="label" htmlFor="fu-next-action">Next Action</label>
+                <AutoResizeTextarea
+                  id="fu-next-action"
+                  className="fu-textarea"
+                  placeholder="What should happen next?"
+                  value={data.nextAction}
+                  onChange={(e) => handleChange('nextAction', e.target.value)}
+                  minHeight={48}
+                  maxHeight={160}
+                  allowManualResize={true}
+                />
+              </div>
+
+              <div className="fu-field-group">
+                <label className="label" htmlFor="fu-next-date">Next Follow-Up Date</label>
+                <input
+                  id="fu-next-date"
+                  className="input fu-input"
+                  type="date"
+                  value={data.nextFollowUpDate}
+                  onChange={(e) => handleChange('nextFollowUpDate', e.target.value)}
+                  onClick={(e) => 'showPicker' in e.currentTarget && (e.currentTarget as any).showPicker()}
+                />
               </div>
             </div>
           )}
