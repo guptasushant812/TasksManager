@@ -724,6 +724,21 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
     };
   }, []);
 
+  useEffect(() => {
+    if (!taskToDelete && !showBulkDeleteConfirm && !deleteErrorMsg) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteErrorMsg) {
+        setDeleteErrorMsg(null);
+      } else if (!isDeleting) {
+        if (taskToDelete) setTaskToDelete(null);
+        if (showBulkDeleteConfirm) setShowBulkDeleteConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [taskToDelete, showBulkDeleteConfirm, deleteErrorMsg, isDeleting]);
+
   // Keep searchInput in sync when reset or changed by parent filters
   useEffect(() => {
     setSearchInput(filters.search || '');
@@ -766,7 +781,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   };
 
   const executeSingleDelete = async () => {
-    if (!taskToDelete) return;
+    if (!taskToDelete || isDeleting) return;
     setIsDeleting(true);
     try {
       await deleteTask(taskToDelete._id);
@@ -787,11 +802,12 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   };
 
   const executeBulkDelete = async () => {
+    if (isDeleting || selectedIds.length === 0) return;
     setIsDeleting(true);
-    setShowBulkDeleteConfirm(false);
     try {
       const count = selectedIds.length;
       await deleteManyTasks(selectedIds);
+      setShowBulkDeleteConfirm(false);
       setSelectedIds([]);
       fetchTasks({ ...filters, limit: tableLimit });
       showToast(`Successfully deleted ${count} task${count > 1 ? 's' : ''}`);
@@ -1460,7 +1476,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       )}
 
       {taskToDelete && (
-        <div className="app-dialog-overlay" onClick={() => !isDeleting && setTaskToDelete(null)}>
+        <div
+          className="app-dialog-overlay"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-single-task-title"
+        >
           <div
             className="app-dialog-box"
             onClick={(e) => e.stopPropagation()}
@@ -1477,7 +1499,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                   <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
                     CONFIRM DELETION
                   </div>
-                  <h3 className="app-dialog-title">Delete Task?</h3>
+                  <h3 id="delete-single-task-title" className="app-dialog-title">Delete Task?</h3>
                 </div>
               </div>
               <button
@@ -1492,7 +1514,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             </div>
 
             <div className="app-dialog-body">
-              <p className="app-dialog-desc">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default' }}>
                 Are you sure you want to delete this task? This action cannot be undone.
               </p>
 
@@ -1550,7 +1572,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       )}
 
       {showBulkDeleteConfirm && (
-        <div className="app-dialog-overlay" onClick={() => !isDeleting && setShowBulkDeleteConfirm(false)}>
+        <div
+          className="app-dialog-overlay"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-bulk-tasks-title"
+        >
           <div
             className="app-dialog-box"
             onClick={(e) => e.stopPropagation()}
@@ -1567,7 +1595,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                   <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
                     BULK DELETION
                   </div>
-                  <h3 className="app-dialog-title">Delete {selectedIds.length} Tasks?</h3>
+                  <h3 id="delete-bulk-tasks-title" className="app-dialog-title">Delete {selectedIds.length} Tasks?</h3>
                 </div>
               </div>
               <button
@@ -1582,7 +1610,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             </div>
 
             <div className="app-dialog-body">
-              <p className="app-dialog-desc">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default' }}>
                 Are you sure you want to delete these <strong>{selectedIds.length}</strong> selected tasks? All associated follow-up logs will also be permanently removed.
               </p>
 
@@ -1630,7 +1658,14 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       )}
 
       {deleteErrorMsg && (
-        <div className="app-dialog-overlay" onClick={() => setDeleteErrorMsg(null)}>
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 1200 }}
+          onClick={(e) => e.stopPropagation()}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-error-title"
+        >
           <div
             className="app-dialog-box"
             onClick={(e) => e.stopPropagation()}
@@ -1647,7 +1682,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                   <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
                     ACTION ERROR
                   </div>
-                  <h3 className="app-dialog-title">Deletion Failed</h3>
+                  <h3 id="delete-error-title" className="app-dialog-title">Deletion Failed</h3>
                 </div>
               </div>
               <button
@@ -1661,7 +1696,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             </div>
 
             <div className="app-dialog-body">
-              <p className="app-dialog-desc">{deleteErrorMsg}</p>
+              <p role="alert" className="app-dialog-desc">{deleteErrorMsg}</p>
             </div>
 
             <div className="app-dialog-footer">
