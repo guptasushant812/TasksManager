@@ -11939,6 +11939,7 @@ html[data-theme="kanso"] .fu-modal-footer {
   display: flex;
   align-items: center;
   gap: 8px;
+  cursor: default;
 }
 
 .filter-sort-body {

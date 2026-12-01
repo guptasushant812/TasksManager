@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { TaskFilters, Priority, WorkStatus } from '@/types/task';
-import { X, ArrowUp, ArrowDown, AlertCircle } from 'lucide-react';
+import { X, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
 import { getGivenBySuggestions } from '@/lib/normalizeGivenBy';
 import { useGivenByOptions } from '@/hooks/useGivenByOptions';
 
@@ -25,35 +25,58 @@ const SORT_FIELDS = [
   { value: 'createdAt', label: 'Created At' },
 ];
 
-const currentYear = new Date().getFullYear();
-const maxDateStr = `${currentYear}-12-31`;
-
-function getDateRangeError(dateFrom?: string, dateTo?: string): string | null {
-  if (dateFrom && dateFrom > maxDateStr) {
-    return `Date From cannot exceed current year ${currentYear}.`;
-  }
-  if (dateTo && dateTo > maxDateStr) {
-    return `Date To cannot exceed current year ${currentYear}.`;
-  }
-  if (dateFrom && dateTo && dateFrom > dateTo) {
-    return 'Date From cannot be later than Date To.';
-  }
-  return null;
-}
-
 export default function FilterSortPanel({ filters, onFiltersChange, onClose }: FilterSortPanelProps) {
   const [mounted, setMounted] = useState(false);
   const [local, setLocal] = useState({ ...filters });
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const givenByOptions = useGivenByOptions();
 
   const filterSuggestions = getGivenBySuggestions(local.givenBy, givenByOptions);
+
+  const dateRangeError = useMemo(() => {
+    if (local.dateFrom && local.dateTo && local.dateFrom > local.dateTo) {
+      return 'Date From cannot be later than Date To.';
+    }
+    return null;
+  }, [local.dateFrom, local.dateTo]);
+
+  const isDirty = useMemo(() => {
+    return (
+      (local.priority || '') !== (filters.priority || '') ||
+      (local.status || '') !== (filters.status || '') ||
+      (local.givenBy || '') !== (filters.givenBy || '') ||
+      (local.dateFrom || '') !== (filters.dateFrom || '') ||
+      (local.dateTo || '') !== (filters.dateTo || '') ||
+      (local.sort || 'taskId') !== (filters.sort || 'taskId') ||
+      (local.order || 'desc') !== (filters.order || 'desc')
+    );
+  }, [local, filters]);
+
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  const showDiscardConfirmRef = useRef(showDiscardConfirm);
+  showDiscardConfirmRef.current = showDiscardConfirm;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const requestClose = () => {
+    if (isDirtyRef.current) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    onCloseRef.current();
+  };
 
   useEffect(() => {
     setMounted(true);
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        onClose();
+        if (showDiscardConfirmRef.current) {
+          setShowDiscardConfirm(false);
+        } else {
+          requestClose();
+        }
       }
     }
 
@@ -65,41 +88,7 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
-
-  const dateRangeError = getDateRangeError(local.dateFrom, local.dateTo);
-  const hasDateFromError = Boolean(
-    local.dateFrom && (
-      local.dateFrom > maxDateStr ||
-      (local.dateTo && local.dateFrom > local.dateTo)
-    )
-  );
-  const hasDateToError = Boolean(
-    local.dateTo && (
-      local.dateTo > maxDateStr ||
-      (local.dateFrom && local.dateTo < local.dateFrom)
-    )
-  );
-
-  function handleDateFromChange(val: string) {
-    setLocal((l) => {
-      const next = { ...l, dateFrom: val };
-      if (val && l.dateTo && val > l.dateTo && val <= maxDateStr) {
-        next.dateTo = val;
-      }
-      return next;
-    });
-  }
-
-  function handleDateToChange(val: string) {
-    setLocal((l) => {
-      const next = { ...l, dateTo: val };
-      if (val && l.dateFrom && val < l.dateFrom && val <= maxDateStr) {
-        next.dateFrom = val;
-      }
-      return next;
-    });
-  }
+  }, []);
 
   function apply() {
     if (dateRangeError) return;
@@ -140,10 +129,76 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
       aria-modal="true"
       aria-labelledby="filter-sort-title"
       className="filter-sort-overlay animate-fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
+      {showDiscardConfirm && (
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 10000 }}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-filter-changes-title"
+        >
+          <div
+            className="app-dialog-box animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 400 }}
+          >
+            <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+            <div className="app-dialog-header">
+              <div className="app-dialog-header-left">
+                <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+                  <AlertTriangle style={{ width: 20, height: 20 }} />
+                </div>
+                <div>
+                  <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                    Warning
+                  </div>
+                  <h3 id="discard-filter-changes-title" className="app-dialog-title">
+                    Discard filter changes?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="app-dialog-close-btn"
+                onClick={() => setShowDiscardConfirm(false)}
+                aria-label="Close dialog"
+              >
+                <X style={{ width: 18, height: 18 }} />
+              </button>
+            </div>
+
+            <div className="app-dialog-body">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default', marginBottom: 0 }}>
+                You have unapplied filter changes. Closing now will discard them.
+              </p>
+            </div>
+
+            <div className="app-dialog-footer">
+              <button
+                type="button"
+                className="app-dialog-btn-cancel"
+                onClick={() => setShowDiscardConfirm(false)}
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                className="app-dialog-btn-action app-dialog-btn-danger"
+                onClick={() => {
+                  setShowDiscardConfirm(false);
+                  onCloseRef.current();
+                }}
+              >
+                Discard Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="filter-sort-drawer animate-slide-left">
         <div className="filter-sort-header">
           <h3 id="filter-sort-title" className="filter-sort-title">
@@ -156,24 +211,12 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
           </h3>
           <button
             type="button"
-            onClick={onClose}
-            className="btn"
-            style={{
-              padding: '8px',
-              minWidth: 36,
-              minHeight: 36,
-              cursor: 'pointer',
-              border: 'var(--border-width-layout) solid var(--border)',
-              background: 'var(--bg-surface)',
-              color: 'var(--text-primary)',
-              boxShadow: 'var(--box-shadow-brutalist-sm)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            onClick={requestClose}
+            className="new-task-close-btn"
             aria-label="Close filters"
+            title="Close"
           >
-            <X style={{ width: 16, height: 16, strokeWidth: 3 }} />
+            <X style={{ width: 16, height: 16 }} />
           </button>
         </div>
 
@@ -285,157 +328,65 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <label className="label" htmlFor="filter-date-from" style={{ margin: 0 }}>Date From</label>
                 {local.dateFrom && (
-                  <span style={{ fontSize: 10, color: hasDateFromError ? 'var(--high)' : 'var(--accent)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    {hasDateFromError ? 'Invalid' : 'Active'}
-                  </span>
+                  <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Active</span>
                 )}
               </div>
-              <div style={{ position: 'relative' }}>
-                <input
-                  id="filter-date-from"
-                  className="input filter-date-input"
-                  type="date"
-                  max={local.dateTo ? (local.dateTo < maxDateStr ? local.dateTo : maxDateStr) : maxDateStr}
-                  value={local.dateFrom || ''}
-                  onChange={(e) => handleDateFromChange(e.target.value)}
-                  onClick={(e) => {
-                    try {
-                      e.currentTarget.showPicker();
-                    } catch {}
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      try {
-                        e.currentTarget.showPicker();
-                      } catch {}
-                    }
-                  }}
-                  style={{
-                    height: '44px',
-                    cursor: 'pointer',
-                    paddingRight: local.dateFrom ? 36 : undefined,
-                    borderColor: hasDateFromError ? 'var(--high)' : local.dateFrom ? 'var(--accent)' : 'var(--border)',
-                    boxShadow: hasDateFromError ? '0 0 0 1px var(--high)' : local.dateFrom ? 'var(--box-shadow-neon-sm)' : undefined,
-                  }}
-                  title="Click anywhere to open calendar"
-                />
-                {local.dateFrom && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLocal((l) => ({ ...l, dateFrom: '' }));
-                    }}
-                    style={{
-                      position: 'absolute',
-                      right: 32,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      padding: 4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      zIndex: 2,
-                    }}
-                    title="Clear Date From"
-                    aria-label="Clear Date From"
-                  >
-                    <X style={{ width: 14, height: 14 }} />
-                  </button>
-                )}
-              </div>
+              <input
+                id="filter-date-from"
+                className="input"
+                type="date"
+                value={local.dateFrom || ''}
+                onChange={(e) => setLocal((l) => ({ ...l, dateFrom: e.target.value }))}
+                style={{
+                  height: '44px',
+                  ...(dateRangeError ? {
+                    borderColor: 'var(--high)',
+                  } : local.dateFrom ? {
+                    borderColor: 'var(--accent)',
+                    boxShadow: 'var(--box-shadow-neon-sm)',
+                  } : {}),
+                }}
+              />
             </div>
-
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <label className="label" htmlFor="filter-date-to" style={{ margin: 0 }}>Date To</label>
                 {local.dateTo && (
-                  <span style={{ fontSize: 10, color: hasDateToError ? 'var(--high)' : 'var(--accent)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    {hasDateToError ? 'Invalid' : 'Active'}
-                  </span>
+                  <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Active</span>
                 )}
               </div>
-              <div style={{ position: 'relative' }}>
-                <input
-                  id="filter-date-to"
-                  className="input filter-date-input"
-                  type="date"
-                  min={local.dateFrom || undefined}
-                  max={maxDateStr}
-                  value={local.dateTo || ''}
-                  onChange={(e) => handleDateToChange(e.target.value)}
-                  onClick={(e) => {
-                    try {
-                      e.currentTarget.showPicker();
-                    } catch {}
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      try {
-                        e.currentTarget.showPicker();
-                      } catch {}
-                    }
-                  }}
-                  style={{
-                    height: '44px',
-                    cursor: 'pointer',
-                    paddingRight: local.dateTo ? 36 : undefined,
-                    borderColor: hasDateToError ? 'var(--high)' : local.dateTo ? 'var(--accent)' : 'var(--border)',
-                    boxShadow: hasDateToError ? '0 0 0 1px var(--high)' : local.dateTo ? 'var(--box-shadow-neon-sm)' : undefined,
-                  }}
-                  title="Click anywhere to open calendar"
-                />
-                {local.dateTo && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLocal((l) => ({ ...l, dateTo: '' }));
-                    }}
-                    style={{
-                      position: 'absolute',
-                      right: 32,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      padding: 4,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      zIndex: 2,
-                    }}
-                    title="Clear Date To"
-                    aria-label="Clear Date To"
-                  >
-                    <X style={{ width: 14, height: 14 }} />
-                  </button>
-                )}
-              </div>
+              <input
+                id="filter-date-to"
+                className="input"
+                type="date"
+                value={local.dateTo || ''}
+                onChange={(e) => setLocal((l) => ({ ...l, dateTo: e.target.value }))}
+                style={{
+                  height: '44px',
+                  ...(dateRangeError ? {
+                    borderColor: 'var(--high)',
+                  } : local.dateTo ? {
+                    borderColor: 'var(--accent)',
+                    boxShadow: 'var(--box-shadow-neon-sm)',
+                  } : {}),
+                }}
+              />
             </div>
-
             {dateRangeError && (
-              <div style={{
-                gridColumn: '1 / -1',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '8px 10px',
-                background: 'rgba(239, 68, 68, 0.12)',
-                border: '1px solid var(--high)',
-                borderRadius: 'var(--radius-sm)',
-                color: 'var(--high)',
-                fontSize: 12,
-                fontWeight: 700,
-              }}>
-                <AlertCircle style={{ width: 14, height: 14, flexShrink: 0 }} />
-                <span>{dateRangeError}</span>
+              <div
+                role="alert"
+                style={{
+                  gridColumn: '1 / -1',
+                  padding: '8px 10px',
+                  background: 'var(--high-bg)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  borderRadius: 'var(--radius-sm)',
+                  color: 'var(--high)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {dateRangeError}
               </div>
             )}
           </div>
@@ -512,10 +463,10 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
               flex: 2,
               height: '44px',
               justifyContent: 'center',
-              ...(dateRangeError ? { opacity: 0.45, cursor: 'not-allowed', filter: 'grayscale(0.6)' } : {}),
+              ...(dateRangeError ? { opacity: 0.45, cursor: 'not-allowed' } : {}),
             }}
-            disabled={Boolean(dateRangeError)}
             onClick={apply}
+            disabled={Boolean(dateRangeError)}
             title={dateRangeError || undefined}
           >
             {activeCount > 0 ? `Apply Filters (${activeCount})` : 'Apply Filters'}
