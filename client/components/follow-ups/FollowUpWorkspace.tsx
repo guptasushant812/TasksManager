@@ -447,6 +447,20 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
     return () => clearTimeout(searchDebounce.current);
   }, [searchInput, filters.search, onFiltersChange]);
 
+  useEffect(() => {
+    if (!showBulkDeleteConfirm && !deleteError) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteError) {
+        setDeleteError(null);
+      } else if (!isDeleting && showBulkDeleteConfirm) {
+        setShowBulkDeleteConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showBulkDeleteConfirm, deleteError, isDeleting]);
+
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -465,11 +479,12 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
   };
 
   const executeBulkDelete = async () => {
+    if (isDeleting || selectedIds.length === 0) return;
     setIsDeleting(true);
-    setShowBulkDeleteConfirm(false);
     try {
       const count = selectedIds.length;
       await deleteManyTasks(selectedIds);
+      setShowBulkDeleteConfirm(false);
       setSelectedIds([]);
       fetchTasks({ ...filters, hasFollowUps: 'true', limit: filters.limit || 15 });
       setDeleteSuccess(`Successfully deleted ${count} task${count > 1 ? 's' : ''}`);
@@ -971,7 +986,13 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
       )}
 
       {showBulkDeleteConfirm && (
-        <div className="app-dialog-overlay" onClick={() => !isDeleting && setShowBulkDeleteConfirm(false)}>
+        <div
+          className="app-dialog-overlay"
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fu-bulk-delete-title"
+        >
           <div
             className="app-dialog-box"
             onClick={(e) => e.stopPropagation()}
@@ -988,7 +1009,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
                   <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
                     BULK DELETION
                   </div>
-                  <h3 className="app-dialog-title">Delete {selectedIds.length} Tasks?</h3>
+                  <h3 id="fu-bulk-delete-title" className="app-dialog-title">Delete {selectedIds.length} Tasks?</h3>
                 </div>
               </div>
               <button
@@ -1003,7 +1024,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
             </div>
 
             <div className="app-dialog-body">
-              <p className="app-dialog-desc">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default' }}>
                 Are you sure you want to permanently delete these <strong>{selectedIds.length}</strong> selected tasks? All associated follow-up logs and records will be deleted.
               </p>
 
@@ -1051,7 +1072,14 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
       )}
 
       {deleteError && (
-        <div className="app-dialog-overlay" onClick={() => setDeleteError(null)}>
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 1200 }}
+          onClick={(e) => e.stopPropagation()}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="fu-delete-error-title"
+        >
           <div
             className="app-dialog-box"
             onClick={(e) => e.stopPropagation()}
@@ -1068,7 +1096,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
                   <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
                     DELETE ERROR
                   </div>
-                  <h3 className="app-dialog-title">Deletion Failed</h3>
+                  <h3 id="fu-delete-error-title" className="app-dialog-title">Deletion Failed</h3>
                 </div>
               </div>
               <button
@@ -1082,7 +1110,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
             </div>
 
             <div className="app-dialog-body">
-              <p className="app-dialog-desc">
+              <p role="alert" className="app-dialog-desc">
                 {deleteError}
               </p>
             </div>

@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Sparkles, Clock, Key, ArrowRight, ExternalLink, RefreshCw, X, Check, ShieldCheck, Cpu } from 'lucide-react';
+import { Sparkles, Clock, Key, ArrowRight, ExternalLink, RefreshCw, X, Check, ShieldCheck, Cpu, Trash2 } from 'lucide-react';
 import { RateLimitState } from '@/hooks/useAiDraft';
 import { apiFetch } from '@/lib/api';
 
@@ -30,17 +30,22 @@ export default function AiQuotaModal({
   const [keySaved, setKeySaved] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (showRemoveConfirm) {
+          setShowRemoveConfirm(false);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, showRemoveConfirm]);
 
   const handleSaveKey = async () => {
     const key = apiKeyInput.trim();
@@ -267,7 +272,7 @@ export default function AiQuotaModal({
                     </span>
                     <button
                       type="button"
-                      onClick={handleClearKey}
+                      onClick={() => setShowRemoveConfirm(true)}
                       style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 11, textDecoration: 'underline' }}
                     >
                       Remove
@@ -425,6 +430,76 @@ export default function AiQuotaModal({
           </button>
         </div>
       </div>
+
+      {showRemoveConfirm && (
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 10000 }}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-quota-key-title"
+        >
+          <div
+            className="app-dialog-box animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 400 }}
+          >
+            <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+            <div className="app-dialog-header">
+              <div className="app-dialog-header-left">
+                <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+                  <Trash2 size={20} />
+                </div>
+                <div>
+                  <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                    CONFIRM REMOVAL
+                  </div>
+                  <h3 id="remove-quota-key-title" className="app-dialog-title">
+                    Remove Custom Key?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="app-dialog-close-btn"
+                onClick={() => setShowRemoveConfirm(false)}
+                aria-label="Close dialog"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="app-dialog-body">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default', marginBottom: 0 }}>
+                Are you sure you want to remove your saved custom API key?
+              </p>
+            </div>
+
+            <div className="app-dialog-footer">
+              <button
+                type="button"
+                className="app-dialog-btn-cancel"
+                onClick={() => setShowRemoveConfirm(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="app-dialog-btn-action app-dialog-btn-danger"
+                onClick={() => {
+                  setShowRemoveConfirm(false);
+                  handleClearKey();
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Remove Key</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

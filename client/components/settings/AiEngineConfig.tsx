@@ -112,6 +112,8 @@ export default function AiEngineConfig() {
   const [showKey, setShowKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmError, setDeleteConfirmError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'danger'; message: string } | null>(null);
 
@@ -379,9 +381,22 @@ export default function AiEngineConfig() {
     }
   };
 
+  useEffect(() => {
+    if (!showDeleteConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDeleting) {
+        setShowDeleteConfirm(false);
+        setDeleteConfirmError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showDeleteConfirm, isDeleting]);
+
   const handleDeleteKey = async () => {
     if (isDeleting) return;
     setIsDeleting(true);
+    setDeleteConfirmError(null);
 
     const nextSaved = { ...savedKeys, [activeProvider]: '' };
 
@@ -399,20 +414,23 @@ export default function AiEngineConfig() {
         ...prev,
         [activeProvider]: { status: 'idle' },
       }));
+      setShowDeleteConfirm(false);
       setSaveStatus('Key deleted');
       setTimeout(() => setSaveStatus(null), 2500);
 
       const provName = PROVIDER_METADATA[activeProvider].name;
       showToast('danger', `${provName} API key removed.`);
     } catch {
+      const msg = 'Failed to delete key. Please try again.';
+      setDeleteConfirmError(msg);
       setValidations((prev) => ({
         ...prev,
         [activeProvider]: {
           status: 'invalid',
-          message: 'Failed to delete key. Please try again.',
+          message: msg,
         },
       }));
-      showToast('danger', 'Failed to delete key. Please try again.');
+      showToast('danger', msg);
     } finally {
       setIsDeleting(false);
     }
@@ -621,7 +639,10 @@ export default function AiEngineConfig() {
               {hasSavedKey && (
                 <button
                   type="button"
-                  onClick={handleDeleteKey}
+                  onClick={() => {
+                    setDeleteConfirmError(null);
+                    setShowDeleteConfirm(true);
+                  }}
                   disabled={isDeleting || isSaving}
                   title="Delete key from database"
                   className="ai-btn-danger"
@@ -681,6 +702,100 @@ export default function AiEngineConfig() {
           )}
         </div>
       </div>
+
+      {mounted && showDeleteConfirm && typeof document !== 'undefined' && createPortal(
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 1150 }}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-api-key-title"
+        >
+          <div
+            className="app-dialog-box animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 420 }}
+          >
+            <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+            <div className="app-dialog-header">
+              <div className="app-dialog-header-left">
+                <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+                  <Trash2 size={20} />
+                </div>
+                <div>
+                  <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                    CONFIRM DELETION
+                  </div>
+                  <h3 id="delete-api-key-title" className="app-dialog-title">
+                    Delete API Key?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="app-dialog-close-btn"
+                onClick={() => {
+                  if (!isDeleting) {
+                    setShowDeleteConfirm(false);
+                    setDeleteConfirmError(null);
+                  }
+                }}
+                aria-label="Close dialog"
+                disabled={isDeleting}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="app-dialog-body">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default', marginBottom: deleteConfirmError ? 12 : 0 }}>
+                Are you sure you want to delete your saved <strong>{currentProviderMeta.name}</strong> API key? This action cannot be undone.
+              </p>
+              {deleteConfirmError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 6,
+                    background: 'var(--high-bg)',
+                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                    color: 'var(--high)',
+                    fontSize: 12.5,
+                  }}
+                >
+                  {deleteConfirmError}
+                </div>
+              )}
+            </div>
+
+            <div className="app-dialog-footer">
+              <button
+                type="button"
+                className="app-dialog-btn-cancel"
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setDeleteConfirmError(null);
+                }}
+                disabled={isDeleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="app-dialog-btn-action app-dialog-btn-danger"
+                onClick={handleDeleteKey}
+                disabled={isDeleting}
+              >
+                <Trash2 size={14} />
+                <span>{isDeleting ? 'Deleting…' : 'Delete Key'}</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {mounted && toast && typeof document !== 'undefined' && createPortal(
         <div className={`app-toast app-toast-${toast.type}`} role="status" aria-live="polite">

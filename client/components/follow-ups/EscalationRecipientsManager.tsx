@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { RecipientItem } from '@/types/escalation';
 import {
   Plus,
@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Info,
+  Trash2,
 } from 'lucide-react';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 
@@ -97,6 +98,22 @@ export default function EscalationRecipientsManager({
     tag: string;
     email: string;
   } | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<{
+    category: RecipientCategory;
+    index: number;
+    item: RecipientItem;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!pendingRemove) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPendingRemove(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pendingRemove]);
 
   const handleOpenAdd = (category: RecipientCategory) => {
     if (disabled) return;
@@ -159,8 +176,17 @@ export default function EscalationRecipientsManager({
     setSubTag('');
   };
 
-  const handleRemoveRecipient = (category: RecipientCategory, index: number) => {
+  const promptRemoveRecipient = (category: RecipientCategory, index: number) => {
     if (disabled) return;
+    const list = category === 'TO' ? toRecipients : category === 'CC' ? ccRecipients : bccRecipients;
+    const item = list[index];
+    if (!item) return;
+    setPendingRemove({ category, index, item });
+  };
+
+  const confirmRemoveRecipient = () => {
+    if (!pendingRemove || disabled) return;
+    const { category, index } = pendingRemove;
     if (category === 'TO') {
       setToRecipients((prev) => prev.filter((_, i) => i !== index));
     } else if (category === 'CC') {
@@ -168,6 +194,7 @@ export default function EscalationRecipientsManager({
     } else if (category === 'BCC') {
       setBccRecipients((prev) => prev.filter((_, i) => i !== index));
     }
+    setPendingRemove(null);
   };
 
   const handleApplyPaste = (category: RecipientCategory) => {
@@ -462,7 +489,7 @@ export default function EscalationRecipientsManager({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleRemoveRecipient(category, idx);
+                            promptRemoveRecipient(category, idx);
                           }}
                           style={{
                             background: 'none',
@@ -704,6 +731,83 @@ export default function EscalationRecipientsManager({
                   {editingIndex !== null ? 'Update Recipient' : 'Add Recipient'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingRemove && (
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 1200 }}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-recipient-title"
+        >
+          <div
+            className="app-dialog-box animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 420 }}
+          >
+            <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+            <div className="app-dialog-header">
+              <div className="app-dialog-header-left">
+                <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+                  <Trash2 size={20} />
+                </div>
+                <div>
+                  <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                    CONFIRM REMOVAL
+                  </div>
+                  <h3 id="remove-recipient-title" className="app-dialog-title">
+                    Remove Recipient?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="app-dialog-close-btn"
+                onClick={() => setPendingRemove(null)}
+                aria-label="Close dialog"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="app-dialog-body">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default' }}>
+                Are you sure you want to remove this recipient from the <strong>{pendingRemove.category}</strong> list?
+              </p>
+              <div className="app-dialog-card">
+                <div className="app-dialog-row">
+                  <span className="app-dialog-label">Tag</span>
+                  <span className="app-dialog-value">{pendingRemove.item.tag}</span>
+                </div>
+                <div className="app-dialog-row">
+                  <span className="app-dialog-label">Email</span>
+                  <span className="app-dialog-value">{pendingRemove.item.email}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="app-dialog-footer">
+              <button
+                type="button"
+                className="app-dialog-btn-cancel"
+                onClick={() => setPendingRemove(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="app-dialog-btn-action app-dialog-btn-danger"
+                onClick={confirmRemoveRecipient}
+              >
+                <Trash2 size={14} />
+                <span>Remove</span>
+              </button>
             </div>
           </div>
         </div>
