@@ -11499,7 +11499,7 @@ html:not(.dark) .saas-task-summary {
   display: flex !important;
   flex-direction: column !important;
   width: 100% !important;
-  max-width: 520px !important;
+  max-width: 560px !important;
   max-height: min(90dvh, calc(100dvh - 36px)) !important;
   margin: auto 0 !important;
   margin-inline: 0 !important;
@@ -12163,6 +12163,10 @@ html[data-theme="kanso"] .fu-modal-footer {
 .app-dialog-footer *,
 .fu-panel-header,
 .fu-panel-header *,
+.fu-modal-header,
+.fu-modal-header *,
+.fu-modal-footer,
+.fu-modal-footer *,
 .fu-task-id-badge,
 .fu-timeline-empty,
 .fu-timeline-empty *,

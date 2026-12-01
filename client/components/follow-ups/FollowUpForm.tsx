@@ -1,9 +1,9 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { FollowUp, FollowUpFormData, FollowUpMethod, FOLLOW_UP_METHODS } from '@/types/followUp';
 import { toIsoDate } from '@/lib/dates';
-import { X, Paperclip, ChevronDown, ChevronUp, Save, Edit3, Volume2, Video } from 'lucide-react';
+import { X, Paperclip, ChevronDown, ChevronUp, Save, Edit3, Volume2, Video, AlertTriangle } from 'lucide-react';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 
 interface FollowUpFormProps {
@@ -22,7 +22,7 @@ function nowDateTimeLocal(): string {
 export default function FollowUpForm({ defaultContactPerson, editingFollowUp, onSave, onCancel }: FollowUpFormProps) {
   const isEditing = !!editingFollowUp;
 
-  const [data, setData] = useState<FollowUpFormData>({
+  const [data, setData] = useState<FollowUpFormData>(() => ({
     followUpDate: editingFollowUp
       ? new Date(editingFollowUp.followUpDate).toISOString().slice(0, 16)
       : nowDateTimeLocal(),
@@ -36,7 +36,8 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
     nextFollowUpDate: editingFollowUp?.nextFollowUpDate
       ? toIsoDate(editingFollowUp.nextFollowUpDate)
       : '',
-  });
+  }));
+  const initialDataRef = useRef<FollowUpFormData>(data);
 
   const [showMore, setShowMore] = useState(
     isEditing && (!!data.notes || !!data.nextAction || !!data.nextFollowUpDate)
@@ -46,20 +47,62 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const isDirty = useMemo(() => {
+    const init = initialDataRef.current;
+    return (
+      data.followUpDate !== init.followUpDate ||
+      data.method !== init.method ||
+      data.methodOther !== init.methodOther ||
+      data.contactPerson !== init.contactPerson ||
+      data.communicated !== init.communicated ||
+      data.responseReceived !== init.responseReceived ||
+      data.notes !== init.notes ||
+      data.nextAction !== init.nextAction ||
+      data.nextFollowUpDate !== init.nextFollowUpDate ||
+      files.length > 0 ||
+      removedAttachmentIds.length > 0
+    );
+  }, [data, files.length, removedAttachmentIds.length]);
+
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  const showDiscardConfirmRef = useRef(showDiscardConfirm);
+  showDiscardConfirmRef.current = showDiscardConfirm;
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+
+  const requestClose = () => {
+    if (savingRef.current) return;
+    if (isDirtyRef.current) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    onCancelRef.current();
+  };
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Lock body scroll and close on Escape
+  // Lock body scroll and close on Escape with unsaved-changes guard
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onCancel();
+        if (savingRef.current) return;
+        if (showDiscardConfirmRef.current) {
+          setShowDiscardConfirm(false);
+        } else {
+          requestClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -68,7 +111,7 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onCancel]);
+  }, []);
 
   // Resync state when editing target changes
   useEffect(() => {
@@ -104,11 +147,21 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
   }
 
   async function handleSubmit() {
+    if (saving) return;
     const errs: Record<string, string> = {};
-    if (!data.communicated.trim()) errs.communicated = 'Communication notes are required';
     if (!data.followUpDate) errs.followUpDate = 'Date & time is required';
+    if (data.method === 'Other' && !data.methodOther.trim()) errs.methodOther = 'Please specify the method';
+    if (!data.communicated.trim()) errs.communicated = 'Communication notes are required';
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0) {
+      setTimeout(() => {
+        const firstErr = bodyRef.current?.querySelector('.fu-error-text');
+        if (firstErr) {
+          firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 20);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -120,37 +173,109 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
     }
   }
 
-  if (!mounted || typeof document === 'undefined') return null;
-
-  return createPortal(
+  const renderDiscardConfirmModal = () => (
     <div
-      className="modal-overlay fu-modal-overlay"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
+      className="app-dialog-overlay"
+      style={{ zIndex: 1150 }}
+      onClick={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="fu-modal-title"
+      aria-labelledby="confirm-discard-followup-title"
     >
-      <div className="modal-box fu-modal-box animate-slide-up">
-        <div className="fu-modal-header">
-          <div id="fu-modal-title" className="fu-modal-title">
-            {isEditing ? `Edit Follow-Up #${editingFollowUp.followUpNumber}` : 'New Follow-Up'}
+      <div
+        className="app-dialog-box animate-slide-up"
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: 420 }}
+      >
+        <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+        <div className="app-dialog-header">
+          <div className="app-dialog-header-left">
+            <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+              <AlertTriangle style={{ width: 22, height: 22 }} />
+            </div>
+            <div>
+              <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                Warning
+              </div>
+              <h3 id="confirm-discard-followup-title" className="app-dialog-title">
+                Discard unsaved changes?
+              </h3>
+            </div>
           </div>
           <button
             type="button"
-            onClick={onCancel}
-            className="fu-modal-close-btn"
-            aria-label="Close modal"
+            onClick={() => setShowDiscardConfirm(false)}
+            className="app-dialog-close-btn"
+            aria-label="Close"
           >
             <X style={{ width: 18, height: 18 }} />
           </button>
         </div>
 
-        <div className="fu-modal-body">
+        <div className="app-dialog-body">
+          <p className="app-dialog-desc" style={{ marginBottom: 0 }}>
+            You have unsaved follow-up details. Closing now will discard everything you entered.
+          </p>
+        </div>
+
+        <div className="app-dialog-footer">
+          <button
+            type="button"
+            className="app-dialog-btn-cancel"
+            onClick={() => setShowDiscardConfirm(false)}
+          >
+            Keep Editing
+          </button>
+          <button
+            type="button"
+            className="app-dialog-btn-action app-dialog-btn-danger"
+            onClick={() => {
+              setShowDiscardConfirm(false);
+              onCancelRef.current();
+            }}
+          >
+            Discard Changes
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (!mounted || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="modal-overlay fu-modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="fu-modal-title"
+    >
+      {showDiscardConfirm && renderDiscardConfirmModal()}
+
+      <div className="modal-box fu-modal-box new-task-modal-box animate-slide-up">
+        <div className="new-task-modal-header">
+          <h2 id="fu-modal-title" className="new-task-modal-title">
+            {isEditing ? `Edit Follow-Up #${editingFollowUp.followUpNumber}` : 'New Follow-Up'}
+          </h2>
+          <button
+            type="button"
+            onClick={requestClose}
+            disabled={saving}
+            className="new-task-close-btn"
+            aria-label="Close modal"
+            title="Close"
+          >
+            <X style={{ width: 16, height: 16 }} />
+          </button>
+        </div>
+
+        <div ref={bodyRef} className="fu-modal-body">
           <div className="fu-modal-grid">
             <div className="fu-field-group">
-              <label className="label" htmlFor="fu-date">Date & Time</label>
+              <label className="label" htmlFor="fu-date">
+                Date & Time <span style={{ color: 'var(--high)' }}>*</span>
+              </label>
               <input
                 id="fu-date"
                 className="input fu-input"
@@ -160,7 +285,7 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
                 onClick={(e) => 'showPicker' in e.currentTarget && (e.currentTarget as any).showPicker()}
                 style={{ borderColor: errors.followUpDate ? 'var(--high)' : undefined }}
               />
-              {errors.followUpDate && <span className="fu-error-text">{errors.followUpDate}</span>}
+              {errors.followUpDate && <span role="alert" className="fu-error-text">{errors.followUpDate}</span>}
             </div>
             <div className="fu-field-group">
               <label className="label" htmlFor="fu-method">Method</label>
@@ -179,7 +304,9 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
 
           {data.method === 'Other' && (
             <div className="animate-fade-in fu-field-group">
-              <label className="label" htmlFor="fu-method-other">Specify Method</label>
+              <label className="label" htmlFor="fu-method-other">
+                Specify Method <span style={{ color: 'var(--high)' }}>*</span>
+              </label>
               <input
                 id="fu-method-other"
                 className="input fu-input"
@@ -187,7 +314,9 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
                 placeholder="e.g., Slack, Letter, etc."
                 value={data.methodOther}
                 onChange={(e) => handleChange('methodOther', e.target.value)}
+                style={{ borderColor: errors.methodOther ? 'var(--high)' : undefined }}
               />
+              {errors.methodOther && <span role="alert" className="fu-error-text">{errors.methodOther}</span>}
             </div>
           )}
 
@@ -218,7 +347,7 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
               allowManualResize={true}
               style={{ borderColor: errors.communicated ? 'var(--high)' : undefined }}
             />
-            {errors.communicated && <span className="fu-error-text">{errors.communicated}</span>}
+            {errors.communicated && <span role="alert" className="fu-error-text">{errors.communicated}</span>}
           </div>
 
           <div className="fu-field-group">
@@ -324,7 +453,7 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
                 </label>
               )}
             </div>
-            {errors.files && <span className="fu-error-text">{errors.files}</span>}
+            {errors.files && <span role="alert" className="fu-error-text">{errors.files}</span>}
           </div>
 
           <button
@@ -379,14 +508,14 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
           )}
 
           {errors.submit && (
-            <div className="fu-submit-error">
+            <div role="alert" className="fu-submit-error">
               {errors.submit}
             </div>
           )}
         </div>
 
         <div className="fu-modal-footer">
-          <button type="button" className="btn btn-ghost fu-modal-btn" onClick={onCancel} disabled={saving}>
+          <button type="button" className="btn btn-ghost fu-modal-btn" onClick={requestClose} disabled={saving}>
             Cancel
           </button>
           <button type="button" className="btn btn-primary fu-modal-btn fu-modal-btn-primary" onClick={handleSubmit} disabled={saving}>
