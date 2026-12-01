@@ -39,7 +39,7 @@ export default function FollowUpTimeline({ followUps, loading, onEdit, onDelete,
       );
     }
     return (
-      <div className="fu-timeline-empty">
+      <div className="fu-timeline-empty unselectable" style={{ cursor: 'default' }}>
         <p style={{ color: 'var(--text-primary)', fontSize: 14, fontWeight: 500, marginBottom: 4 }}>No follow-ups recorded yet</p>
         <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Use the button above to start tracking communication.</p>
       </div>
@@ -54,7 +54,7 @@ export default function FollowUpTimeline({ followUps, loading, onEdit, onDelete,
         </div>
       )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+        <span className="unselectable" style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase', cursor: 'default' }}>
           History ({activeCount})
         </span>
         {deletedCount > 0 && (

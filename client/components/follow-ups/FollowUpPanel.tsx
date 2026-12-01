@@ -76,6 +76,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
   const [editingFollowUp, setEditingFollowUp] = useState<FollowUp | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FollowUp | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [showFullDesc, setShowFullDesc] = useState(false);
 
@@ -90,12 +91,13 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (deleteTarget) {
-          if (!deleting) setDeleteTarget(null);
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
           return;
         }
         if (showForm) {
-          setShowForm(false);
-          setEditingFollowUp(null);
           return;
         }
         onClose();
@@ -151,19 +153,32 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
   function handleDeletePrompt(fu: FollowUp) {
     setDeleteTarget(fu);
     setDeleteReason('');
+    setDeleteError(null);
   }
 
   async function handleDeleteConfirm() {
-    if (!deleteTarget || !deleteReason.trim()) return;
+    if (!deleteTarget || deleting) return;
+    const trimmedReason = deleteReason.trim();
+    if (!trimmedReason) {
+      setDeleteError('Deletion reason is required.');
+      return;
+    }
+    if (trimmedReason.length < 3) {
+      setDeleteError('Please provide at least 3 characters.');
+      return;
+    }
+
+    setDeleteError(null);
     setDeleting(true);
     try {
-      await deleteFollowUp(deleteTarget._id, deleteReason.trim());
+      await deleteFollowUp(deleteTarget._id, trimmedReason);
       setDeleteTarget(null);
       setDeleteReason('');
+      setDeleteError(null);
       await fetchFollowUps();
       onTaskUpdated?.();
-    } catch {
-      // error handled by hook
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete follow-up. Please try again.');
     } finally {
       setDeleting(false);
     }
@@ -185,7 +200,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
 
   return (
     <>
-      <div className="fu-panel-backdrop" onClick={onClose} />
+      <div className="fu-panel-backdrop" />
 
       <div className="fu-panel fu-panel-redesign" role="dialog" aria-modal="true" aria-label={`Follow-Up History for ${task.taskId}`}>
         <div className="fu-panel-header">
@@ -225,7 +240,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
               {task.workStatus}
             </span>
             <span className="fu-task-priority">
-              Priority: <strong>{task.priority}</strong>
+              <span className="unselectable" style={{ cursor: 'default' }}>Priority:</span> <strong>{task.priority}</strong>
             </span>
           </div>
 
@@ -237,19 +252,19 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
             {task.contactPerson && (
               <span className="fu-meta-item">
                 <User style={{ width: 12, height: 12, opacity: 0.7 }} />
-                <span>Contact:</span>
+                <span className="unselectable" style={{ cursor: 'default' }}>Contact:</span>
                 <strong>{task.contactPerson}</strong>
               </span>
             )}
             {task.givenBy && (
               <span className="fu-meta-item">
-                <span>Given by:</span>
+                <span className="unselectable" style={{ cursor: 'default' }}>Given by:</span>
                 <strong>{task.givenBy}</strong>
               </span>
             )}
             <span className="fu-meta-item">
               <Calendar style={{ width: 12, height: 12, opacity: 0.7 }} />
-              <span>Created:</span>
+              <span className="unselectable" style={{ cursor: 'default' }}>Created:</span>
               <strong>{formatDate(task.date)}</strong>
             </span>
           </div>
@@ -307,6 +322,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
 
         {error && (
           <div
+            role="alert"
             style={{
               margin: '12px 20px',
               padding: '10px 14px',
@@ -349,9 +365,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
         <div
           className="app-dialog-overlay"
           style={{ zIndex: 200 }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
-          }}
+          onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-followup-title"
@@ -380,7 +394,12 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
               <button
                 type="button"
                 className="app-dialog-close-btn"
-                onClick={() => !deleting && setDeleteTarget(null)}
+                onClick={() => {
+                  if (!deleting) {
+                    setDeleteTarget(null);
+                    setDeleteError(null);
+                  }
+                }}
                 aria-label="Close dialog"
                 disabled={deleting}
               >
@@ -406,12 +425,22 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
                   className="textarea"
                   placeholder="e.g. Duplicate communication entry, logged under wrong task..."
                   value={deleteReason}
-                  onChange={(e) => setDeleteReason(e.target.value)}
+                  onChange={(e) => {
+                    setDeleteReason(e.target.value);
+                    if (deleteError) setDeleteError(null);
+                  }}
                   minHeight={64}
                   maxHeight={160}
                   allowManualResize={true}
+                  style={{ borderColor: deleteError ? 'var(--high)' : undefined }}
+                  disabled={deleting}
                   autoFocus
                 />
+                {deleteError && (
+                  <span role="alert" style={{ fontSize: 11.5, color: 'var(--high)', marginTop: 6, display: 'block', fontWeight: 500 }}>
+                    {deleteError}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -419,7 +448,10 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
               <button
                 type="button"
                 className="app-dialog-btn-cancel"
-                onClick={() => setDeleteTarget(null)}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError(null);
+                }}
                 disabled={deleting}
               >
                 Cancel
@@ -428,7 +460,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
                 type="button"
                 className="app-dialog-btn-action app-dialog-btn-danger"
                 onClick={handleDeleteConfirm}
-                disabled={deleting || !deleteReason.trim()}
+                disabled={deleting}
               >
                 <Trash2 style={{ width: 14, height: 14 }} />
                 {deleting ? 'Deleting…' : 'Delete Log'}

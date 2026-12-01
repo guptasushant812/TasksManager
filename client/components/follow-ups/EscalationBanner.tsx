@@ -138,7 +138,7 @@ export default function EscalationBanner({
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 700, fontSize: 13 }}>
+              <span className="unselectable" style={{ fontWeight: 700, fontSize: 13, cursor: 'default' }}>
                 Escalation Threshold Reached ({activeFollowUpCount}/{threshold})
               </span>
               <button
@@ -161,7 +161,7 @@ export default function EscalationBanner({
                 Rules
               </button>
             </div>
-            <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '2px 0 0', lineHeight: 1.4 }}>
+            <p className="unselectable" style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '2px 0 0', lineHeight: 1.4, cursor: 'default' }}>
               {taskStatus === 'Completed'
                 ? 'Task is marked completed. Escalation alert resolved.'
                 : 'High communication volume reached. Management notification recommended.'}
@@ -204,7 +204,7 @@ export default function EscalationBanner({
             padding: '4px 0',
           }}
         >
-          <span>
+          <span className="unselectable" style={{ cursor: 'default' }}>
             Escalation Threshold: <strong style={{ color: 'var(--text-secondary)' }}>{activeFollowUpCount}</strong> / {threshold} logs
           </span>
           <button
@@ -265,7 +265,7 @@ export default function EscalationBanner({
       {showConfirmModal && (
         <div
           className="app-dialog-overlay"
-          onClick={() => setShowConfirmModal(false)}
+          onClick={(e) => e.stopPropagation()}
         >
           <div
             className="app-dialog-box"
