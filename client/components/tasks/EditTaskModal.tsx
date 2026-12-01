@@ -7,7 +7,7 @@ import { toIsoDate } from '@/lib/dates';
 import TaskFormFields from './TaskFormFields';
 import { normalizeGivenBy } from '@/lib/normalizeGivenBy';
 import { validateSingleField, validateTaskForm } from '@/lib/taskValidation';
-import { X, Save, Sparkles, RefreshCw, Check, CloudCheck, CheckCircle2 } from 'lucide-react';
+import { X, Save, Sparkles, RefreshCw, Check, CloudCheck, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAiDraft } from '@/hooks/useAiDraft';
 import AiQuotaModal from './AiQuotaModal';
 import { fetchTaskInstruction, saveTaskInstruction } from '@/lib/aiDraftService';
@@ -196,6 +196,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
     };
   }, [regenInstruction]);
   const [showUpdateConfirm, setShowUpdateConfirm] = useState(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const aiNoticeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const contentScrollRef = useRef<HTMLDivElement>(null);
@@ -205,11 +206,24 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
   onCloseRef.current = onClose;
   const savingRef = useRef(saving);
   savingRef.current = saving;
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
   const showUpdateConfirmRef = useRef(showUpdateConfirm);
   showUpdateConfirmRef.current = showUpdateConfirm;
+  const showDiscardConfirmRef = useRef(showDiscardConfirm);
+  showDiscardConfirmRef.current = showDiscardConfirm;
   const isRegenOpenRef = useRef(isRegenOpen);
   isRegenOpenRef.current = isRegenOpen;
   const isRegeneratingRef = useRef(false);
+
+  const requestClose = () => {
+    if (savingRef.current || isRegeneratingRef.current) return;
+    if (isDirtyRef.current) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    onCloseRef.current();
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -226,8 +240,10 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           setIsRegenOpen(false);
         } else if (showUpdateConfirmRef.current) {
           setShowUpdateConfirm(false);
+        } else if (showDiscardConfirmRef.current) {
+          setShowDiscardConfirm(false);
         } else {
-          onCloseRef.current();
+          requestClose();
         }
       }
     };
@@ -340,7 +356,15 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
 
   function handleTriggerUpdate() {
     if (!isDirty || saving) return;
-    if (!validate()) return;
+    if (!validate()) {
+      setTimeout(() => {
+        const firstErr = contentScrollRef.current?.querySelector('span[style*="var(--high)"]');
+        if (firstErr) {
+          firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 20);
+      return;
+    }
     setShowUpdateConfirm(true);
   }
 
@@ -389,7 +413,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
     <div
       className="app-dialog-overlay"
       style={{ zIndex: 1100 }}
-      onClick={() => !saving && setShowUpdateConfirm(false)}
+      onClick={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-task-update-title"
@@ -410,16 +434,20 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       >
         <div className="app-dialog-accent-bar app-dialog-accent-success" style={{ height: 2.5 }} />
         
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '16px 20px 14px',
-          borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-elevated)',
-        }}>
+        <div
+          className="app-dialog-header"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '16px 20px 14px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-elevated)',
+          }}
+        >
           <h3
             id="confirm-task-update-title"
+            className="app-dialog-title"
             style={{
               fontSize: 16,
               fontWeight: 600,
@@ -529,15 +557,18 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           </div>
         </div>
 
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          gap: 10,
-          padding: '12px 20px 16px',
-          borderTop: '1px solid var(--border-subtle)',
-          background: 'var(--bg-elevated)',
-        }}>
+        <div
+          className="app-dialog-footer"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: 10,
+            padding: '12px 20px 16px',
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-elevated)',
+          }}
+        >
           <button 
             type="button" 
             className="app-dialog-btn-cancel" 
@@ -589,6 +620,75 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
     </div>
   );
 
+  const renderDiscardConfirmModal = () => (
+    <div
+      className="app-dialog-overlay"
+      style={{ zIndex: 1150 }}
+      onClick={(e) => e.stopPropagation()}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-discard-edit-title"
+    >
+      <div
+        className="app-dialog-box animate-slide-up"
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: 420 }}
+      >
+        <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+        <div className="app-dialog-header">
+          <div className="app-dialog-header-left">
+            <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+              <AlertTriangle style={{ width: 22, height: 22 }} />
+            </div>
+            <div>
+              <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                Warning
+              </div>
+              <h3 id="confirm-discard-edit-title" className="app-dialog-title">
+                Discard unsaved changes?
+              </h3>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowDiscardConfirm(false)}
+            className="app-dialog-close-btn"
+            aria-label="Close"
+          >
+            <X style={{ width: 18, height: 18 }} />
+          </button>
+        </div>
+
+        <div className="app-dialog-body">
+          <p className="app-dialog-desc" style={{ marginBottom: 0 }}>
+            You have unsaved edits for task {task.taskId}. Closing now will discard all changes you made.
+          </p>
+        </div>
+
+        <div className="app-dialog-footer">
+          <button
+            type="button"
+            className="app-dialog-btn-cancel"
+            onClick={() => setShowDiscardConfirm(false)}
+          >
+            Keep Editing
+          </button>
+          <button
+            type="button"
+            className="app-dialog-btn-action app-dialog-btn-danger"
+            onClick={() => {
+              setShowDiscardConfirm(false);
+              onCloseRef.current();
+            }}
+          >
+            Discard Changes
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   const renderRegenModal = () => (
     <div
       className="app-dialog-overlay"
@@ -598,7 +698,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
         backdropFilter: 'blur(16px)',
         WebkitBackdropFilter: 'blur(16px)',
       }}
-      onClick={() => !isRegenerating && setIsRegenOpen(false)}
+      onClick={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-labelledby="regen-dialog-title"
@@ -620,6 +720,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
         <div className="app-dialog-accent-bar app-dialog-accent-success" style={{ height: 2.5 }} />
 
         <div
+          className="app-dialog-header"
           style={{
             display: 'flex',
             alignItems: 'flex-start',
@@ -790,6 +891,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
 
           {aiError && (
             <div
+              role="alert"
               style={{
                 padding: '10px 14px',
                 background: 'var(--high-bg)',
@@ -865,12 +967,13 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
   if (!mounted || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+    <div className="modal-overlay">
       {showUpdateConfirm && renderUpdateConfirmModal()}
+      {showDiscardConfirm && renderDiscardConfirmModal()}
       {isRegenOpen && renderRegenModal()}
       
       <div 
-        className="modal-box animate-slide-up" 
+        className="modal-box new-task-modal-box animate-slide-up" 
         style={{ 
           maxWidth: 780, 
           width: 'min(780px, 96vw)', 
@@ -883,12 +986,17 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           marginInline: 0,
         }}
       >
-        <div style={{ paddingBlock: 16, paddingInline: 'clamp(14px, 3.5vw, 24px)', borderBottom: 'var(--border-width-layout) solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-elevated)', flexShrink: 0, gap: 12 }}>
+        <div className="new-task-modal-header">
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInlineEnd: 8, flexWrap: 'wrap', gap: 10, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <div>
-                <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>Edit Task</h2>
-                <p style={{ fontSize: 12, color: 'var(--accent)', marginTop: 4, fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>{task.taskId}</p>
+                <h2 className="new-task-modal-title">Edit Task</h2>
+                <p
+                  className="new-task-modal-subtitle"
+                  style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2, fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}
+                >
+                  {task.taskId}
+                </p>
               </div>
               {aiNotice && (
                 <span className="animate-fade-in" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, color: '#34d399', background: 'rgba(16, 185, 129, 0.12)', padding: '3px 8px', borderRadius: 'var(--radius-sm, 6px)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
@@ -929,22 +1037,14 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           </div>
 
           <button
-            onClick={onClose}
+            type="button"
+            onClick={requestClose}
+            disabled={saving || isRegenerating}
+            className="new-task-close-btn"
             aria-label="Close edit task modal"
-            style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              color: 'var(--text-muted)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 6,
-              borderRadius: 6,
-              flexShrink: 0,
-            }}
+            title="Close"
           >
-            <X style={{ width: 18, height: 18 }} />
+            <X style={{ width: 16, height: 16 }} />
           </button>
         </div>
 
@@ -965,7 +1065,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           )}
 
           {aiError && (
-            <div style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--high-bg)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--high)' }}>
+            <div role="alert" style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--high-bg)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--high)' }}>
               {aiError}
             </div>
           )}
@@ -975,14 +1075,14 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           </div>
 
           {errors.submit && (
-            <div style={{ marginTop: 16, padding: '10px 14px', background: 'var(--high-bg)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--high)' }}>
+            <div role="alert" style={{ marginTop: 16, padding: '10px 14px', background: 'var(--high-bg)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--high)' }}>
               {errors.submit}
             </div>
           )}
         </div>
 
         <div className="edit-task-modal-footer" style={{ padding: '14px 24px', borderTop: 'var(--border-width-layout) solid var(--border)', background: 'var(--bg-elevated)', display: 'flex', gap: 10, justifyContent: 'flex-end', flexShrink: 0 }}>
-          <button className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving || isRegenerating}>Cancel</button>
           <button
             type="button"
             className="btn btn-primary"

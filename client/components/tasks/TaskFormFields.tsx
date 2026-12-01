@@ -543,24 +543,24 @@ export default function TaskFormFields({ data, onChange, errors = {} }: TaskForm
             fontSize: 12,
             lineHeight: 1.5
           }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4 }}>
+            <div className="unselectable" style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4, cursor: 'default' }}>
               Status History & Notes
             </div>
             {currentInProgress && (
               <div style={{ display: 'flex', gap: 6, marginBottom: (currentPending || currentCompleted) ? 2 : 0 }}>
-                <span style={{ color: 'var(--inprogress)', fontWeight: 600, minWidth: 85 }}>[InProgress]:</span>
+                <span className="unselectable" style={{ color: 'var(--inprogress)', fontWeight: 600, minWidth: 85, cursor: 'default' }}>[InProgress]:</span>
                 <span style={{ color: 'var(--text-secondary)' }}>{currentInProgress}</span>
               </div>
             )}
             {currentPending && (
               <div style={{ display: 'flex', gap: 6, marginBottom: currentCompleted ? 2 : 0 }}>
-                <span style={{ color: 'var(--pending)', fontWeight: 600, minWidth: 85 }}>[Pending]:</span>
+                <span className="unselectable" style={{ color: 'var(--pending)', fontWeight: 600, minWidth: 85, cursor: 'default' }}>[Pending]:</span>
                 <span style={{ color: 'var(--text-secondary)' }}>{currentPending}</span>
               </div>
             )}
             {currentCompleted && (
               <div style={{ display: 'flex', gap: 6 }}>
-                <span style={{ color: 'var(--completed)', fontWeight: 600, minWidth: 85 }}>[Completed]:</span>
+                <span className="unselectable" style={{ color: 'var(--completed)', fontWeight: 600, minWidth: 85, cursor: 'default' }}>[Completed]:</span>
                 <span style={{ color: 'var(--text-secondary)' }}>{currentCompleted}</span>
               </div>
             )}
