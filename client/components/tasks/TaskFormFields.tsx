@@ -546,16 +546,16 @@ export default function TaskFormFields({ data, onChange, errors = {} }: TaskForm
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4 }}>
               Status History & Notes
             </div>
-            {currentPending && (
-              <div style={{ display: 'flex', gap: 6, marginBottom: 2 }}>
-                <span style={{ color: 'var(--pending)', fontWeight: 600, minWidth: 85 }}>[Pending]:</span>
-                <span style={{ color: 'var(--text-secondary)' }}>{currentPending}</span>
-              </div>
-            )}
             {currentInProgress && (
-              <div style={{ display: 'flex', gap: 6, marginBottom: 2 }}>
+              <div style={{ display: 'flex', gap: 6, marginBottom: (currentPending || currentCompleted) ? 2 : 0 }}>
                 <span style={{ color: 'var(--inprogress)', fontWeight: 600, minWidth: 85 }}>[InProgress]:</span>
                 <span style={{ color: 'var(--text-secondary)' }}>{currentInProgress}</span>
+              </div>
+            )}
+            {currentPending && (
+              <div style={{ display: 'flex', gap: 6, marginBottom: currentCompleted ? 2 : 0 }}>
+                <span style={{ color: 'var(--pending)', fontWeight: 600, minWidth: 85 }}>[Pending]:</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{currentPending}</span>
               </div>
             )}
             {currentCompleted && (
