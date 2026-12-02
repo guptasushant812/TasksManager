@@ -1,5 +1,6 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { RecipientItem } from '@/types/escalation';
 import {
   Plus,
@@ -11,6 +12,7 @@ import {
   ChevronUp,
   Info,
   Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 
@@ -103,24 +105,62 @@ export default function EscalationRecipientsManager({
     index: number;
     item: RecipientItem;
   } | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const initialSubRef = useRef<{ email: string; tag: string }>({ email: '', tag: '' });
+
+  const isSubDirty = useMemo(() => {
+    if (!modalCategory) return false;
+    return subEmail !== initialSubRef.current.email || subTag !== initialSubRef.current.tag;
+  }, [modalCategory, subEmail, subTag]);
+
+  const isSubDirtyRef = useRef(isSubDirty);
+  isSubDirtyRef.current = isSubDirty;
+
+  const requestCloseSubModal = () => {
+    if (isSubDirtyRef.current) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    setModalCategory(null);
+    setEditingIndex(null);
+    setSubError('');
+  };
 
   useEffect(() => {
-    if (!pendingRemove) return;
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingRemove && !modalCategory && !showDiscardConfirm) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      if (pendingRemove) {
         setPendingRemove(null);
+      } else if (showDiscardConfirm) {
+        setShowDiscardConfirm(false);
+      } else if (modalCategory) {
+        requestCloseSubModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pendingRemove]);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [pendingRemove, modalCategory, showDiscardConfirm]);
 
   const handleOpenAdd = (category: RecipientCategory) => {
     if (disabled) return;
+    const defaultTag = category === 'TO' ? 'Manager' : category === 'CC' ? 'Team' : 'Admin';
+    initialSubRef.current = { email: '', tag: defaultTag };
     setModalCategory(category);
     setEditingIndex(null);
     setSubEmail('');
-    setSubTag(category === 'TO' ? 'Manager' : category === 'CC' ? 'Team' : 'Admin');
+    setSubTag(defaultTag);
     setSubError('');
   };
 
@@ -129,6 +169,7 @@ export default function EscalationRecipientsManager({
     const list = category === 'TO' ? toRecipients : category === 'CC' ? ccRecipients : bccRecipients;
     const item = list[index];
     if (!item) return;
+    initialSubRef.current = { email: item.email, tag: item.tag };
     setModalCategory(category);
     setEditingIndex(index);
     setSubEmail(item.email);
@@ -576,41 +617,41 @@ export default function EscalationRecipientsManager({
 
       {renderSection('BCC', 'BCC (Blind Carbon Copy)', 'Optional', false, bccRecipients)}
 
-      {modalCategory && (
+      {mounted && modalCategory && typeof document !== 'undefined' && createPortal(
         <div
-          className="modal-overlay"
-          style={{ zIndex: 200, background: 'rgba(0, 0, 0, 0.72)' }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalCategory(null);
-          }}
+          className="modal-overlay fu-modal-overlay"
+          style={{ zIndex: 1100 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recipient-modal-title"
         >
           <div
-            className="modal-box animate-slide-up"
-            style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }}
+            className="modal-box new-task-modal-box animate-slide-up"
+            style={{
+              maxWidth: 460,
+              width: '100%',
+              maxHeight: 'min(92dvh, calc(100dvh - 24px))',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              padding: 0,
+            }}
           >
-            <div
-              style={{
-                padding: '16px 20px',
-                borderBottom: '1px solid var(--border-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: 'var(--bg-elevated)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Mail style={{ width: 16, height: 16, color: 'var(--accent)' }} />
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+            <div className="new-task-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <Mail style={{ width: 16, height: 16, color: 'var(--accent)', flexShrink: 0 }} />
+                <h3 id="recipient-modal-title" className="new-task-modal-title">
                   {editingIndex !== null ? 'Edit Recipient' : `Add Recipient to ${modalCategory}`}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setModalCategory(null)}
-                className="btn btn-ghost"
-                style={{ padding: 4 }}
+                onClick={requestCloseSubModal}
+                className="new-task-close-btn"
+                aria-label="Close modal"
+                title="Close"
               >
-                <X style={{ width: 15, height: 15 }} />
+                <X style={{ width: 16, height: 16 }} />
               </button>
             </div>
 
@@ -621,13 +662,24 @@ export default function EscalationRecipientsManager({
                   handleSaveSubRecipient(e);
                 }
               }}
-              style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}
+              style={{
+                padding: 'clamp(14px, 3.5vw, 20px)',
+                flex: '1 1 auto',
+                minHeight: 0,
+                overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
             >
               {subError && (
                 <div
+                  role="alert"
                   style={{
                     padding: '8px 12px',
                     background: 'var(--high-bg)',
+                    border: '1px solid rgba(239, 68, 68, 0.25)',
                     borderRadius: 'var(--radius-sm)',
                     color: 'var(--high)',
                     fontSize: 12,
@@ -638,7 +690,7 @@ export default function EscalationRecipientsManager({
                 </div>
               )}
 
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <label className="label" htmlFor="sub-mgr-email" style={{ fontSize: 12, fontWeight: 600 }}>
                   Email Address <span style={{ color: 'var(--high)' }}>*</span>
                 </label>
@@ -646,6 +698,7 @@ export default function EscalationRecipientsManager({
                   id="sub-mgr-email"
                   type="email"
                   className="input"
+                  style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
                   placeholder="e.g. hod.department@institution.edu"
                   value={subEmail}
                   onChange={(e) => {
@@ -657,7 +710,7 @@ export default function EscalationRecipientsManager({
                 />
               </div>
 
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <label className="label" htmlFor="sub-mgr-tag" style={{ fontSize: 12, fontWeight: 600 }}>
                   Role Tag / Display Label <span style={{ color: 'var(--high)' }}>*</span>
                 </label>
@@ -679,13 +732,13 @@ export default function EscalationRecipientsManager({
                           if (subError) setSubError('');
                         }}
                         style={{
-                          padding: '3px 8px',
+                          padding: '4px 10px',
                           borderRadius: 'var(--radius-sm)',
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight: 700,
                           cursor: 'pointer',
                           background: isSelected ? 'var(--accent)' : 'var(--bg-elevated)',
-                          color: isSelected ? '#fff' : 'var(--text-secondary)',
+                          color: isSelected ? '#042416' : 'var(--text-secondary)',
                           border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
                           transition: 'all 0.15s ease',
                         }}
@@ -701,6 +754,7 @@ export default function EscalationRecipientsManager({
                     id="sub-mgr-tag"
                     type="text"
                     className="input"
+                    style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
                     placeholder="or type custom tag (e.g. Dean, Admin, Lead)"
                     value={subTag}
                     onChange={(e) => {
@@ -710,33 +764,106 @@ export default function EscalationRecipientsManager({
                     required
                   />
                 </div>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginTop: 4 }}>
+                <span className="unselectable" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginTop: 6, cursor: 'default' }}>
                   This tag will appear as the button/chip. Hovering over it will reveal the actual email.
                 </span>
               </div>
+            </div>
 
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setModalCategory(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleSaveSubRecipient}
-                >
-                  {editingIndex !== null ? 'Update Recipient' : 'Add Recipient'}
-                </button>
-              </div>
+            <div className="fu-modal-footer">
+              <button
+                type="button"
+                className="btn btn-ghost fu-modal-btn"
+                onClick={requestCloseSubModal}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary fu-modal-btn fu-modal-btn-primary"
+                onClick={handleSaveSubRecipient}
+              >
+                {editingIndex !== null ? 'Update Recipient' : 'Add Recipient'}
+              </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {pendingRemove && (
+      {mounted && showDiscardConfirm && typeof document !== 'undefined' && createPortal(
+        <div
+          className="app-dialog-overlay"
+          style={{ zIndex: 1200 }}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-recipient-title"
+        >
+          <div
+            className="app-dialog-box animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 400 }}
+          >
+            <div className="app-dialog-accent-bar app-dialog-accent-danger" />
+
+            <div className="app-dialog-header">
+              <div className="app-dialog-header-left">
+                <div className="app-dialog-icon-wrap app-dialog-icon-danger">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <div className="app-dialog-eyebrow app-dialog-eyebrow-danger">
+                    Warning
+                  </div>
+                  <h3 id="discard-recipient-title" className="app-dialog-title">
+                    Discard changes?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="app-dialog-close-btn"
+                onClick={() => setShowDiscardConfirm(false)}
+                aria-label="Close dialog"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="app-dialog-body">
+              <p className="app-dialog-desc unselectable" style={{ cursor: 'default', marginBottom: 0 }}>
+                You have unsaved recipient edits. Closing now will discard them.
+              </p>
+            </div>
+
+            <div className="app-dialog-footer">
+              <button
+                type="button"
+                className="app-dialog-btn-cancel"
+                onClick={() => setShowDiscardConfirm(false)}
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                className="app-dialog-btn-action app-dialog-btn-danger"
+                onClick={() => {
+                  setShowDiscardConfirm(false);
+                  setModalCategory(null);
+                  setEditingIndex(null);
+                  setSubError('');
+                }}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {mounted && pendingRemove && typeof document !== 'undefined' && createPortal(
         <div
           className="app-dialog-overlay"
           style={{ zIndex: 1200 }}
@@ -810,7 +937,8 @@ export default function EscalationRecipientsManager({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
