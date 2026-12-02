@@ -95,11 +95,6 @@ export default function EscalationRecipientsManager({
   const [pasteTag, setPasteTag] = useState('');
   const [pasteError, setPasteError] = useState('');
 
-  const [activeTooltip, setActiveTooltip] = useState<{
-    id: string;
-    tag: string;
-    email: string;
-  } | null>(null);
   const [pendingRemove, setPendingRemove] = useState<{
     category: RecipientCategory;
     index: number;
@@ -322,13 +317,11 @@ export default function EscalationRecipientsManager({
     const isPasteOpen = pasteCategory === category;
     const count = recipients.length;
     const hasMissingRequired = isRequired && count === 0;
-    const statusLabel = isRequired
-      ? count === 0
-        ? 'Required · Min 1'
-        : `${count} ${count === 1 ? 'recipient' : 'recipients'}`
-      : count === 0
-      ? 'Optional'
-      : `Optional · ${count}`;
+    const badgeLabel = hasMissingRequired
+      ? 'At least 1 required'
+      : count > 0
+      ? `${count} ${count === 1 ? 'recipient' : 'recipients'}`
+      : null;
 
     return (
       <div
@@ -346,35 +339,34 @@ export default function EscalationRecipientsManager({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span className="unselectable" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '0.01em', cursor: 'default' }}>
               {title}
+              {isRequired && (
+                <span style={{ color: 'var(--high)', marginLeft: 4 }} aria-hidden="true">
+                  *
+                </span>
+              )}
             </span>
-            <span
-              className="unselectable"
-              style={{
-                fontSize: 10.5,
-                fontWeight: 700,
-                letterSpacing: '0.03em',
-                padding: '2px 8px',
-                borderRadius: 'var(--radius-full)',
-                cursor: 'default',
-                background: hasMissingRequired
-                  ? 'rgba(239, 68, 68, 0.12)'
-                  : isRequired
-                  ? 'rgba(16, 185, 129, 0.12)'
-                  : 'var(--bg-surface)',
-                color: hasMissingRequired
-                  ? 'var(--high)'
-                  : isRequired
-                  ? 'var(--accent)'
-                  : 'var(--text-muted)',
-                border: hasMissingRequired
-                  ? '1px solid rgba(239, 68, 68, 0.28)'
-                  : isRequired
-                  ? '1px solid rgba(16, 185, 129, 0.28)'
-                  : '1px solid var(--border-subtle)',
-              }}
-            >
-              {statusLabel}
-            </span>
+            {badgeLabel && (
+              <span
+                className="unselectable"
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  letterSpacing: '0.03em',
+                  padding: '2px 8px',
+                  borderRadius: 'var(--radius-full)',
+                  cursor: 'default',
+                  background: hasMissingRequired
+                    ? 'rgba(239, 68, 68, 0.12)'
+                    : 'rgba(16, 185, 129, 0.12)',
+                  color: hasMissingRequired ? 'var(--high)' : 'var(--accent)',
+                  border: hasMissingRequired
+                    ? '1px solid rgba(239, 68, 68, 0.28)'
+                    : '1px solid rgba(16, 185, 129, 0.28)',
+                }}
+              >
+                {badgeLabel}
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -529,7 +521,7 @@ export default function EscalationRecipientsManager({
               <span>
                 {isRequired
                   ? 'No TO recipients added yet. Click "Add Email" to add Manager, HOD, or Dy.HOD.'
-                  : `No ${category} recipients added (optional).`}
+                  : `No ${category} recipients added yet.`}
               </span>
             </div>
           ) : (
@@ -541,11 +533,7 @@ export default function EscalationRecipientsManager({
                 return (
                   <div
                     key={tagId}
-                    style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%' }}
-                    onMouseEnter={() =>
-                      setActiveTooltip({ id: tagId, tag: item.tag, email: item.email })
-                    }
-                    onMouseLeave={() => setActiveTooltip(null)}
+                    style={{ display: 'inline-flex', maxWidth: '100%' }}
                   >
                     <div
                       style={{
@@ -560,7 +548,6 @@ export default function EscalationRecipientsManager({
                         cursor: disabled ? 'default' : 'pointer',
                         transition: 'border-color 0.15s ease, background 0.15s ease',
                       }}
-                      title={`${item.tag}: ${item.email}`}
                       onClick={() => !disabled && handleOpenEdit(category, idx)}
                     >
                       <span
@@ -667,37 +654,6 @@ export default function EscalationRecipientsManager({
                         </div>
                       )}
                     </div>
-
-                    {activeTooltip?.id === tagId && (
-                      <div
-                        className="animate-slide-up"
-                        style={{
-                          position: 'absolute',
-                          bottom: 'calc(100% + 6px)',
-                          left: '50%',
-                          transform: 'translateX(-50%)',
-                          background: '#090d16',
-                          border: '1px solid rgba(255, 255, 255, 0.16)',
-                          borderRadius: 6,
-                          padding: '6px 10px',
-                          color: '#f8fafc',
-                          boxShadow: '0 8px 20px rgba(0, 0, 0, 0.55)',
-                          zIndex: 100,
-                          pointerEvents: 'none',
-                          whiteSpace: 'nowrap',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 2,
-                        }}
-                      >
-                        <div style={{ fontSize: 10, color: badgeStyle.color, fontWeight: 700, textTransform: 'uppercase' }}>
-                          {item.tag}
-                        </div>
-                        <div style={{ fontSize: 12, fontFamily: 'monospace', color: '#e2e8f0' }}>
-                          {item.email}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 );
               })}
