@@ -179,22 +179,38 @@ export default function EscalationRecipientsManager({
 
   const handleSaveSubRecipient = (e?: React.FormEvent | React.MouseEvent | React.KeyboardEvent) => {
     if (e && 'preventDefault' in e) e.preventDefault();
-    if (!subEmail.trim()) {
+    const trimmedEmail = subEmail.trim();
+    const trimmedTag = subTag.trim();
+    if (!trimmedEmail) {
       setSubError('Please enter an email address.');
       return;
     }
-    if (!isValidEmail(subEmail)) {
+    if (!isValidEmail(trimmedEmail)) {
       setSubError('Please enter a valid email address (e.g. name@company.com).');
       return;
     }
-    if (!subTag.trim()) {
+    if (!trimmedTag) {
       setSubError('Please provide a tag/role for this email.');
       return;
     }
 
+    const currentList =
+      modalCategory === 'TO'
+        ? toRecipients
+        : modalCategory === 'CC'
+        ? ccRecipients
+        : bccRecipients;
+    const isDuplicate = currentList.some(
+      (it, idx) => idx !== editingIndex && it.email.toLowerCase() === trimmedEmail.toLowerCase()
+    );
+    if (isDuplicate) {
+      setSubError(`This email is already in the ${modalCategory} list.`);
+      return;
+    }
+
     const newItem: RecipientItem = {
-      email: subEmail.trim(),
-      tag: subTag.trim(),
+      email: trimmedEmail,
+      tag: trimmedTag,
     };
 
     if (modalCategory === 'TO') {
@@ -254,9 +270,21 @@ export default function EscalationRecipientsManager({
     const invalidList: string[] = [];
     const defaultTag = pasteTag.trim() || (category === 'TO' ? 'Manager' : category === 'CC' ? 'CC' : 'BCC');
 
+    const currentList =
+      category === 'TO'
+        ? toRecipients
+        : category === 'CC'
+        ? ccRecipients
+        : bccRecipients;
+    const seenEmails = new Set(currentList.map((it) => it.email.toLowerCase()));
+
     for (const email of lines) {
       if (isValidEmail(email)) {
-        validItems.push({ email, tag: defaultTag });
+        const lower = email.toLowerCase();
+        if (!seenEmails.has(lower)) {
+          seenEmails.add(lower);
+          validItems.push({ email, tag: defaultTag });
+        }
       } else {
         invalidList.push(email);
       }
@@ -268,7 +296,7 @@ export default function EscalationRecipientsManager({
     }
 
     if (validItems.length === 0) {
-      setPasteError('No valid email addresses found.');
+      setPasteError('All entered emails are already in this list.');
       return;
     }
 
@@ -288,47 +316,68 @@ export default function EscalationRecipientsManager({
   const renderSection = (
     category: RecipientCategory,
     title: string,
-    badgeText: string,
     isRequired: boolean,
     recipients: RecipientItem[]
   ) => {
     const isPasteOpen = pasteCategory === category;
+    const count = recipients.length;
+    const hasMissingRequired = isRequired && count === 0;
+    const statusLabel = isRequired
+      ? count === 0
+        ? 'Required · Min 1'
+        : `${count} ${count === 1 ? 'recipient' : 'recipients'}`
+      : count === 0
+      ? 'Optional'
+      : `Optional · ${count}`;
 
     return (
       <div
         style={{
-          border: '1px solid var(--border-subtle)',
+          border: hasMissingRequired ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-md)',
           background: 'var(--bg-elevated)',
-          padding: '14px 16px',
+          padding: 'clamp(12px, 2.5vw, 16px)',
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '0.02em' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="unselectable" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '0.01em', cursor: 'default' }}>
               {title}
             </span>
             <span
+              className="unselectable"
               style={{
-                fontSize: 10,
+                fontSize: 10.5,
                 fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
+                letterSpacing: '0.03em',
                 padding: '2px 8px',
                 borderRadius: 'var(--radius-full)',
-                background: isRequired ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-surface)',
-                color: isRequired ? 'var(--high)' : 'var(--text-muted)',
-                border: isRequired ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid var(--border-subtle)',
+                cursor: 'default',
+                background: hasMissingRequired
+                  ? 'rgba(239, 68, 68, 0.12)'
+                  : isRequired
+                  ? 'rgba(16, 185, 129, 0.12)'
+                  : 'var(--bg-surface)',
+                color: hasMissingRequired
+                  ? 'var(--high)'
+                  : isRequired
+                  ? 'var(--accent)'
+                  : 'var(--text-muted)',
+                border: hasMissingRequired
+                  ? '1px solid rgba(239, 68, 68, 0.28)'
+                  : isRequired
+                  ? '1px solid rgba(16, 185, 129, 0.28)'
+                  : '1px solid var(--border-subtle)',
               }}
             >
-              {badgeText}
+              {statusLabel}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-ghost"
@@ -344,19 +393,23 @@ export default function EscalationRecipientsManager({
                 }
               }}
               style={{
-                padding: '4px 8px',
-                fontSize: 11,
+                padding: '6px 10px',
+                minHeight: 32,
+                fontSize: 12,
                 fontWeight: 600,
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 4,
+                gap: 5,
+                borderRadius: 'var(--radius-sm)',
+                border: isPasteOpen ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
+                background: isPasteOpen ? 'var(--accent-subtle)' : 'var(--bg-surface)',
                 color: isPasteOpen ? 'var(--accent)' : 'var(--text-secondary)',
               }}
               title="Paste multiple emails or type multi-line list"
             >
-              <AlignLeft style={{ width: 12, height: 12 }} />
-              {isPasteOpen ? 'Hide Multi-Line' : 'Multi-Line Paste'}
-              {isPasteOpen ? <ChevronUp style={{ width: 11, height: 11 }} /> : <ChevronDown style={{ width: 11, height: 11 }} />}
+              <AlignLeft style={{ width: 13, height: 13 }} />
+              <span>{isPasteOpen ? 'Hide Paste' : 'Multi-Line Paste'}</span>
+              {isPasteOpen ? <ChevronUp style={{ width: 12, height: 12 }} /> : <ChevronDown style={{ width: 12, height: 12 }} />}
             </button>
 
             <button
@@ -365,16 +418,17 @@ export default function EscalationRecipientsManager({
               disabled={disabled}
               onClick={() => handleOpenAdd(category)}
               style={{
-                padding: '5px 10px',
-                fontSize: 11,
+                padding: '6px 12px',
+                minHeight: 32,
+                fontSize: 12,
                 fontWeight: 700,
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
               }}
             >
-              <Plus style={{ width: 13, height: 13, strokeWidth: 2.5 }} />
-              Add Email
+              <Plus style={{ width: 14, height: 14, strokeWidth: 2.5 }} />
+              <span>Add Email</span>
             </button>
           </div>
         </div>
@@ -392,14 +446,16 @@ export default function EscalationRecipientsManager({
               gap: 10,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span className="unselectable" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', cursor: 'default' }}>
                 Paste or type multiple emails (one per line or separated by commas):
               </span>
               <button
                 type="button"
                 onClick={() => setPasteCategory(null)}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 2 }}
+                className="new-task-close-btn"
+                style={{ width: 26, height: 26, minWidth: 26, minHeight: 26 }}
+                aria-label="Close multi-line paste"
               >
                 <X style={{ width: 13, height: 13 }} />
               </button>
@@ -408,7 +464,10 @@ export default function EscalationRecipientsManager({
             <AutoResizeTextarea
               placeholder={`e.g.\nhod.dept@example.com\nmanager@example.com\ndyhod@example.com`}
               value={pasteText}
-              onChange={(e) => setPasteText(e.target.value)}
+              onChange={(e) => {
+                setPasteText(e.target.value);
+                if (pasteError) setPasteError('');
+              }}
               minHeight={72}
               maxHeight={220}
               allowManualResize={true}
@@ -417,14 +476,17 @@ export default function EscalationRecipientsManager({
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Assign Tag:</span>
+                <label className="unselectable" htmlFor={`paste-tag-${category}`} style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600, margin: 0 }}>
+                  Assign Tag:
+                </label>
                 <input
+                  id={`paste-tag-${category}`}
                   type="text"
                   className="input"
                   value={pasteTag}
                   onChange={(e) => setPasteTag(e.target.value)}
                   placeholder="e.g. Member, HOD"
-                  style={{ width: 130, padding: '4px 8px', fontSize: 11 }}
+                  style={{ width: 140, padding: '5px 8px', fontSize: 12 }}
                 />
               </div>
 
@@ -432,23 +494,24 @@ export default function EscalationRecipientsManager({
                 type="button"
                 className="btn btn-primary"
                 onClick={() => handleApplyPaste(category)}
-                style={{ padding: '5px 12px', fontSize: 12 }}
+                style={{ padding: '6px 14px', minHeight: 32, fontSize: 12 }}
               >
                 Import All
               </button>
             </div>
 
             {pasteError && (
-              <span style={{ fontSize: 11, color: 'var(--high)', fontWeight: 600 }}>
+              <span role="alert" style={{ fontSize: 11.5, color: 'var(--high)', fontWeight: 600 }}>
                 {pasteError}
               </span>
             )}
           </div>
         )}
 
-        <div style={{ minHeight: 38 }}>
+        <div>
           {recipients.length === 0 ? (
             <div
+              className="unselectable"
               style={{
                 padding: '10px 14px',
                 borderRadius: 'var(--radius-sm)',
@@ -459,12 +522,13 @@ export default function EscalationRecipientsManager({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 6,
+                cursor: 'default',
               }}
             >
-              <Info style={{ width: 13, height: 13, flexShrink: 0 }} />
+              <Info style={{ width: 14, height: 14, flexShrink: 0 }} />
               <span>
                 {isRequired
-                  ? 'No recipients in TO yet. Click "+ Add Email" to add Manager, HOD, or Dy.HOD.'
+                  ? 'No TO recipients added yet. Click "Add Email" to add Manager, HOD, or Dy.HOD.'
                   : `No ${category} recipients added (optional).`}
               </span>
             </div>
@@ -477,7 +541,7 @@ export default function EscalationRecipientsManager({
                 return (
                   <div
                     key={tagId}
-                    style={{ position: 'relative', display: 'inline-flex' }}
+                    style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%' }}
                     onMouseEnter={() =>
                       setActiveTooltip({ id: tagId, tag: item.tag, email: item.email })
                     }
@@ -487,64 +551,120 @@ export default function EscalationRecipientsManager({
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: 6,
-                        padding: '4px 10px',
+                        gap: 8,
+                        maxWidth: '100%',
+                        padding: '5px 6px 5px 8px',
                         borderRadius: 'var(--radius-md)',
-                        background: badgeStyle.bg,
-                        color: badgeStyle.color,
+                        background: 'var(--bg-surface)',
                         border: `1px solid ${badgeStyle.border}`,
-                        fontSize: 12,
-                        fontWeight: 700,
                         cursor: disabled ? 'default' : 'pointer',
-                        transition: 'all 0.15s ease',
+                        transition: 'border-color 0.15s ease, background 0.15s ease',
                       }}
                       title={`${item.tag}: ${item.email}`}
                       onClick={() => !disabled && handleOpenEdit(category, idx)}
                     >
-                      <span style={{ letterSpacing: '0.02em' }}>{item.tag}</span>
+                      <span
+                        className="unselectable"
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: badgeStyle.bg,
+                          color: badgeStyle.color,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          letterSpacing: '0.02em',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.tag}
+                      </span>
+
+                      <span
+                        style={{
+                          fontSize: 12.5,
+                          fontFamily: 'var(--font-mono, JetBrains Mono, monospace)',
+                          color: 'var(--text-primary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: 'min(260px, 48vw)',
+                          userSelect: 'text',
+                        }}
+                        onClick={(e) => {
+                          if (!disabled) e.stopPropagation();
+                        }}
+                      >
+                        {item.email}
+                      </span>
 
                       {!disabled && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenEdit(category, idx);
-                          }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: badgeStyle.color,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            padding: 2,
-                            opacity: 0.7,
-                          }}
-                          title="Edit email"
-                        >
-                          <Edit2 style={{ width: 11, height: 11 }} />
-                        </button>
-                      )}
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenEdit(category, idx);
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: 'var(--text-muted)',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: 24,
+                              height: 24,
+                              borderRadius: 'var(--radius-sm)',
+                              transition: 'background 0.15s ease, color 0.15s ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.background = 'var(--bg-hover)';
+                              e.currentTarget.style.color = 'var(--text-primary)';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background = 'transparent';
+                              e.currentTarget.style.color = 'var(--text-muted)';
+                            }}
+                            title="Edit recipient"
+                            aria-label={`Edit ${item.email}`}
+                          >
+                            <Edit2 style={{ width: 12, height: 12 }} />
+                          </button>
 
-                      {!disabled && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            promptRemoveRecipient(category, idx);
-                          }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: badgeStyle.color,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            padding: 2,
-                            opacity: 0.7,
-                          }}
-                          title="Remove recipient"
-                        >
-                          <X style={{ width: 12, height: 12 }} />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              promptRemoveRecipient(category, idx);
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: 'var(--text-muted)',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: 24,
+                              height: 24,
+                              borderRadius: 'var(--radius-sm)',
+                              transition: 'background 0.15s ease, color 0.15s ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.14)';
+                              e.currentTarget.style.color = '#f87171';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background = 'transparent';
+                              e.currentTarget.style.color = 'var(--text-muted)';
+                            }}
+                            title="Remove recipient"
+                            aria-label={`Remove ${item.email}`}
+                          >
+                            <X style={{ width: 13, height: 13 }} />
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -590,32 +710,30 @@ export default function EscalationRecipientsManager({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
         <span
+          className="unselectable"
           style={{
             fontSize: 12,
             fontWeight: 700,
             textTransform: 'uppercase',
             letterSpacing: '0.04em',
             color: 'var(--text-muted)',
+            cursor: 'default',
           }}
         >
           Escalation Recipients (Tags & Email Lists)
         </span>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Hover tags to view full email addresses</span>
+        <span className="unselectable" style={{ fontSize: 11.5, color: 'var(--text-muted)', cursor: 'default' }}>
+          Click a recipient card or edit icon to update
+        </span>
       </div>
 
-      {renderSection(
-        'TO',
-        'TO Recipients',
-        'At least 1 required (Manager / HOD / Dy.HOD)',
-        true,
-        toRecipients
-      )}
+      {renderSection('TO', 'TO Recipients', true, toRecipients)}
 
-      {renderSection('CC', 'CC (Carbon Copy)', 'Optional', false, ccRecipients)}
+      {renderSection('CC', 'CC (Carbon Copy)', false, ccRecipients)}
 
-      {renderSection('BCC', 'BCC (Blind Carbon Copy)', 'Optional', false, bccRecipients)}
+      {renderSection('BCC', 'BCC (Blind Carbon Copy)', false, bccRecipients)}
 
       {mounted && modalCategory && typeof document !== 'undefined' && createPortal(
         <div
