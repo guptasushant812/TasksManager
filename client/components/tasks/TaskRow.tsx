@@ -38,7 +38,7 @@ export default function TaskRow({ task, index, selected, selectMode, followUpSum
 
   return (
     <tr className={`task-row ${selected ? 'selected' : ''}`.trim()} data-task-id={task._id}>
-      <td style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'center' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'center', padding: '12px 8px' }}>
         {selectMode ? (
           <input
             type="checkbox"
@@ -51,11 +51,11 @@ export default function TaskRow({ task, index, selected, selectMode, followUpSum
         )}
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', padding: '12px 8px' }}>
         <span style={{ fontSize: 12 }}>{formatDate(task.date)}</span>
       </td>
 
-      <td style={{ minWidth: 140, maxWidth: 200, whiteSpace: 'normal', wordWrap: 'break-word' }}>
+      <td style={{ minWidth: 130, maxWidth: 185, whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'normal', hyphens: 'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3, flexWrap: 'wrap' }}>
           <span style={{
             fontFamily: 'JetBrains Mono, monospace',
@@ -120,29 +120,29 @@ export default function TaskRow({ task, index, selected, selectMode, followUpSum
         </span>
       </td>
 
-      <td style={{ minWidth: 100, maxWidth: 160, whiteSpace: 'normal', wordWrap: 'break-word' }}>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.4, display: 'block', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
+      <td style={{ minWidth: 250, maxWidth: 460, width: '32%', whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'normal', hyphens: 'none' }}>
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45, display: 'block', overflowWrap: 'break-word', wordBreak: 'normal', hyphens: 'none', whiteSpace: 'pre-wrap' }}>
           {task.description || '—'}
         </span>
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
+      <td style={{ minWidth: 95, maxWidth: 140, whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'normal', hyphens: 'none' }}>
         <span style={{ fontSize: 12 }}>{task.givenBy || '—'}</span>
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', padding: '12px 8px' }}>
         <span className={PRIORITY_BADGE[task.priority]}>
           {task.priority}
         </span>
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', padding: '12px 8px' }}>
         <span className={STATUS_BADGE[task.workStatus]}>
           {task.workStatus}
         </span>
       </td>
 
-      <td style={{ minWidth: 100, maxWidth: 140, whiteSpace: 'normal', wordWrap: 'break-word' }}>
+      <td style={{ minWidth: 130, maxWidth: 220, whiteSpace: 'normal', overflowWrap: 'break-word', wordBreak: 'normal', hyphens: 'none' }}>
         {mode === 'follow-ups' && fuCount > 0 && followUpSummary?.lastCommunicated ? (
           <div>
             <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 600, letterSpacing: '0.03em', textTransform: 'uppercase' }}>Latest Follow-Up</span>
@@ -197,7 +197,7 @@ export default function TaskRow({ task, index, selected, selectMode, followUpSum
         )}
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', padding: '12px 8px' }}>
         <div className="task-actions" style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <ActionBtn title="Edit" icon={<Pencil style={{ width: 14, height: 14 }} />} onClick={() => onEdit(task)} />
           <ActionBtn title="Delete" icon={<Trash2 style={{ width: 14, height: 14 }} />} onClick={() => onDelete(task._id)} hoverColor="var(--high)" />

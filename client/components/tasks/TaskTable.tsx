@@ -1178,7 +1178,14 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                         if (col.key === 'taskId' && selectMode) { toggleSelectAll(); return; }
                         handleSort(col.key);
                       }}
-                      style={{ cursor: col.key === 'actions' ? 'default' : 'pointer' }}
+                      style={{
+                        cursor: col.key === 'actions' ? 'default' : 'pointer',
+                        ...((col.key === 'taskId' || col.key === 'date' || col.key === 'priority' || col.key === 'workStatus' || col.key === 'actions') && {
+                          padding: '12px 8px',
+                          width: '1%',
+                        }),
+                        ...(col.key === 'taskId' && { textAlign: 'center' }),
+                      }}
                     >
                       {col.key === 'taskId' && selectMode ? (
                         <input
