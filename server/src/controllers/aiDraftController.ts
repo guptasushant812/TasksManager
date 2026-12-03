@@ -6,7 +6,16 @@ import {
   AiTaskRequestOptions 
 } from '../services/aiService';
 import AiDraftState from '../models/AiDraftState';
-import { normalizeGivenBy } from '../utils/normalizeGivenBy';
+import { normalizeGivenBy, STANDARD_GIVEN_BY_LIST } from '../utils/normalizeGivenBy';
+
+const DESCRIPTION_RULES = `DESCRIPTION WRITING & OPTIMIZATION RULES:
+1. Preserve Original Meaning & Tone: Write in a natural, human-like tone matching how the user describes their work. Fix grammar and sentence structure without turning simple user wording into formal, corporate, or technical language.
+2. Simple, Accurate Words: Use simple, everyday English and short, clear sentences. Never replace the user's actual action with a different or technical verb (e.g. if the user says "Searched for the required key", keep "Searched for the required key" — do NOT change it to "Fetched the required key").
+3. Concise & DRY (No Duplication): Communicate the full task in the fewest meaningful words. Remove filler, redundant phrases, and repeated sentences. NEVER write a paragraph and then repeat the same points again as a bullet list below it. Use either concise direct sentences OR a clean '- ' bullet list (with '\\n- ' per item when listing sub-tasks or distinct steps), never both repeating the same information.
+4. Preserve All Important Details: Conciseness must NEVER drop important names, people, departments, labs/locations, documents, dates, actions, reasons, or outcomes. Preserve the sequence of actions when order matters. Shorten the wording, not the facts.
+5. No Artificial Word Limit: Do not force a fixed word or sentence limit. Match length to task complexity so simple tasks stay brief and multi-step tasks keep all key details.
+6. Avoid Repeating Names/Context: Consolidate overlapping sentences and avoid repeating the same person's name or context when already clear, unless needed to distinguish separate actions.
+7. Factual Accuracy (Requests vs Completed Work): Never invent actions, conversations, decisions, or outcomes, and never replace named people or groups (e.g. "Rohit sir", "Arihant Classes") with generic labels (e.g. "the guests"). Never turn a request, instruction, or upcoming plan (e.g. "told me he wants X for Saturday") into a completed action (e.g. "Arranged X"). Do not assume a task is completed unless the user clearly says the work itself was done.`;
 
 const SYSTEM_PROMPT = `You are a professional task extraction assistant for a daily timesheet task manager system.
 
@@ -18,17 +27,19 @@ The user will give you free-form text describing one or more work tasks. The inp
 
 YOUR JOB:
 1. Identify EACH separate main task (usually numbered 1, 2, 3).
-2. If a main task has sub-tasks (like a, b, c or indented bullets, dots, dashes), DO NOT create separate task objects for them. Instead, merge all sub-tasks cleanly into the single main task's "description" field. CRITICAL: Whenever the user separates points using -, dots, or a) b) c), you MUST break the line and convert them into a strict dash bullet list (e.g. starting with '- ') and ensure each bullet point is on a new line (using explicit '\\n- ') so it renders clearly as a vertical bulleted list. Do NOT use a), b), c) inside the description for sub-tasks. (Note: 1, 2, 3 usually denotes separate main tasks, not sub-tasks, so treat those as separate task objects).
-3. Extract and structure everything into clean, professional English using simple words and sentences. Use layman terms and "simple sweet words" in a clean professional tone. Avoid being overly formal, verbose, or using jargon. Keep it natural and direct.
+2. If a main task has sub-tasks (like a, b, c or indented bullets, dots, dashes), DO NOT create separate task objects for them. Merge all sub-tasks cleanly into the single main task's "description" field using a strict dash bullet list ('- ' with explicit '\\n- ' per item) without repeating them in an intro paragraph. Do NOT use a), b), c) inside the description for sub-tasks. (Note: 1, 2, 3 usually denotes separate main tasks, not sub-tasks).
+3. Extract and structure everything into clean, simple, natural English following the Description Writing & Optimization Rules below.
 4. Translate any Marathi, Roman Marathi (Marathi in English format), Hindi, or Hinglish content into this simple, fluent, professional English.
 5. Return a JSON array of task objects — one object per main task.
+
+${DESCRIPTION_RULES}
 
 Return ONLY a valid JSON array (no markdown, no code blocks, no explanation):
 [
   {
     "title": "string - short clear task title in English (max 8 words)",
-    "description": "string - full details of what was done. If there are sub-tasks or multiple paragraphs, ALWAYS break the line. Convert them to a dash bullet list ('- ') separated by explicit new lines ('\\n') so they appear as a vertical bulleted list.",
-    "givenBy": "string - person who assigned it (if mentioned, e.g., 'Sachin sir', 'HOD sir'), else empty string",
+    "description": "string - complete, concise details following the Description Writing & Optimization Rules. Use short direct sentences, or a '- ' bullet list separated by '\\n' when there are distinct sub-tasks or steps. Never repeat the same details in both a paragraph and bullets.",
+    "givenBy": "string - MANDATORY field: person who assigned or requested it (e.g. 'Pankaj Shelar Sir', 'Sachin Chaubey Sir', 'HOD Sir'). If not explicitly stated as 'assigned by' but an authority or person is mentioned or informed (e.g. 'Informed Pankaj Shelar sir'), use that person as givenBy. If lab or department work without a person, use 'Lab Work' or 'Department Work'. Do NOT leave empty.",
     "contactPerson": "string - person to follow up with or contact regarding this task (if mentioned), else empty string",
     "priority": "High | Medium | Low",
     "workStatus": "InProgress | Pending | Completed",
@@ -41,14 +52,40 @@ Return ONLY a valid JSON array (no markdown, no code blocks, no explanation):
 
 STRICT RULES:
 - LANGUAGE SUPPORT: The user can provide instructions in Marathi (मराठी), Marathi in English format (Roman Marathi, e.g. "aaj he kam kela", "HOD sir ni sangitla", "file submit keli", "pending aahe"), Hinglish, Hindi, or English. Always translate all extracted task titles, descriptions, reasons, and remarks into natural professional English.
+- GIVEN BY (MANDATORY): Every task must have a givenBy value. If an authority or faculty is mentioned (e.g. 'Pankaj Shelar sir', 'Sachin sir', 'HOD sir'), use them. If it relates to lab maintenance or department work without a specific person, use 'Lab Work' or 'Department Work'. Never return an empty string for givenBy.
 - AUTO-FILL LOGIC:
   * If the user indicates pending (e.g. "pending", "baaki aahe", "baaki hai", "rahilay", "thambavlay", "waiting") -> set workStatus to "Pending".
   * If the user indicates ongoing work (e.g. "in progress", "chalu aahe", "karat aahe", "kar raha hu", "ongoing") -> set workStatus to "InProgress".
-  * If the user speaks in past tense or indicates done (e.g. "kela", "jhala", "kiya", "done", "completed", "submit kela", "pathavla") -> set workStatus to "Completed".
+  * Only set workStatus to "Completed" when the work itself was finished or delivered (e.g. "kela", "jhala", "kiya", "done", "completed", "submit kela", "pathavla"). Do NOT mark as "Completed" just because someone told/asked/requested the task in the past tense (e.g. "Rohit sir told me he wants X for Saturday" is upcoming work -> Pending or InProgress, not Completed).
 - PRIORITY: If they mention "high", "low", "mid/medium", "urgent", "mahatvacha", use that. Otherwise, infer based on urgency (exam/inspection/audit = High).
 - REASON: If they mention *why* a task is pending or delayed, extract and translate that into the "reason" field in clean English.
 - SUB-TASKS: Remember, sub-tasks (a, b, c) MUST be inside the parent task's description. Do NOT create separate objects for sub-tasks.
 - The response must be a valid parseable JSON array ONLY — nothing else.`;
+
+function resolveGivenBy(givenBy: string, contactPerson: string, textContext: string): string {
+  if (givenBy && givenBy.trim()) {
+    return normalizeGivenBy(givenBy);
+  }
+
+  if (contactPerson && contactPerson.trim()) {
+    return normalizeGivenBy(contactPerson);
+  }
+
+  const lowerText = (textContext || '').toLowerCase();
+  for (const name of STANDARD_GIVEN_BY_LIST) {
+    if (name === 'Department Work' || name === 'Lab Work' || name === 'Sushant Gupta [Me]') continue;
+    const tokens = name.toLowerCase().split(/\s+/).filter((t) => !['sir', "ma'am", 'mr.', 'dr.', 'prof.'].includes(t));
+    if (tokens.some((t) => t.length >= 4 && lowerText.includes(t))) {
+      return name;
+    }
+  }
+
+  if (lowerText.includes('lab') || lowerText.includes('robotics')) {
+    return 'Lab Work';
+  }
+
+  return 'Department Work';
+}
 
 function sanitizeDraft(d: Record<string, any>, today: string): Record<string, string> {
   const fields = ['title', 'description', 'givenBy', 'contactPerson', 'priority', 'workStatus', 'reason', 'remarks', 'date', 'dueDate'];
@@ -58,7 +95,7 @@ function sanitizeDraft(d: Record<string, any>, today: string): Record<string, st
     }
     d[f] = d[f].trim();
   }
-  d.givenBy = normalizeGivenBy(d.givenBy);
+  d.givenBy = resolveGivenBy(d.givenBy, d.contactPerson, `${d.title} ${d.description}`);
 
   // WorkStatus normalization
   const validStatus = ['Completed', 'InProgress', 'Pending'];
@@ -218,9 +255,11 @@ export async function regenerateSingleAiDraft(req: Request, res: Response, next:
 Your job is to regenerate and improve a SINGLE work task based on the user's instructions or by making it clean, professional, and high quality.
 
 The user instruction or context may be in Marathi (मराठी), Marathi in English format (Roman Marathi), Hindi, Hinglish, or English.
-Always extract, refine, and translate everything into clean, professional English using simple words and sentences. Use layman terms and "simple sweet words" in a clean professional tone. Avoid being overly formal, verbose, or using jargon. Keep it natural and direct:
+Always extract, refine, and translate everything into clean, simple, natural English:
 - title: short clear task title in English (max 8 words)
-- description: full details of what was done. CRITICAL: Whenever the user separates points using -, dots, or a) b) c), you MUST break the line and convert them into a strict dash bullet list (starting with '- ') and format each bullet on a new line (using '\\n- ') so they render clearly as a vertical list. Do NOT use a), b), c) for sub-tasks. (Note: 1, 2, 3 usually denotes separate tasks, not sub-tasks).
+- description: complete, concise details following the Description Writing & Optimization Rules below. Use short direct sentences, or a '- ' bullet list separated by '\\n' for distinct sub-tasks or steps. Do NOT use a), b), c) for sub-tasks, and never repeat the same details in both a paragraph and bullets.
+- givenBy: MANDATORY person who assigned or requested it (e.g. 'Pankaj Shelar Sir', 'Sachin Chaubey Sir', 'HOD Sir', 'Lab Work', 'Department Work'). Never empty.
+- contactPerson: person to follow up with or contact regarding this task (if mentioned), else empty string
 - priority: High | Medium | Low
 - workStatus: InProgress | Pending | Completed
 - reason: why it is pending or delayed in simple English, empty if completed
@@ -228,9 +267,11 @@ Always extract, refine, and translate everything into clean, professional Englis
 - date: ISO date YYYY-MM-DD
 - dueDate: ISO date YYYY-MM-DD if mentioned
 
+${DESCRIPTION_RULES}
+
 CURRENT TASK:
 ${JSON.stringify(task, null, 2)}
-${instruction && instruction.trim() ? `USER REFINEMENT INSTRUCTION: "${instruction.trim()}"` : ''}
+${instruction && instruction.trim() ? `USER REFINEMENT INSTRUCTION (treat as direct correction — replace any conflicting details, verbs, names, or status in CURRENT TASK): "${instruction.trim()}"` : ''}
 ${context && context.trim() ? `ORIGINAL RAW CONTEXT: "${context.trim()}"` : ''}
 
 Return ONLY a single valid JSON object representing the improved task (no array, no markdown, no explanation):
