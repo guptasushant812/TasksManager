@@ -12,6 +12,10 @@ const backendBase = rawBackend.replace(/\/+$/, '').replace(/\/api$/, '');
 const destination = `${backendBase}/api/:path*`;
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Allow multi-provider AI fallback requests without Next.js dropping the proxy socket at 30s.
+    proxyTimeout: 120_000,
+  },
   turbopack: {
     root: path.resolve(__dirname),
   },
