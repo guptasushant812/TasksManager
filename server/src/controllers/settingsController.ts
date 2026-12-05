@@ -32,9 +32,11 @@ let cachedPasswordHash: string | null = null;
 let cachedPasswordUpdatedAt: Date | null = null;
 let lastPasswordCacheTime = 0;
 
+const PASSWORD_CACHE_TTL_MS = 5 * 60 * 1000;
+
 export async function getCachedPasswordInfo(): Promise<{ hash: string | null; updatedAt: Date | null }> {
   const now = Date.now();
-  if (cachedPasswordHash && now - lastPasswordCacheTime < 30000) {
+  if (cachedPasswordHash && now - lastPasswordCacheTime < PASSWORD_CACHE_TTL_MS) {
     return { hash: cachedPasswordHash, updatedAt: cachedPasswordUpdatedAt };
   }
   const settings = await Settings.findOne({}, 'masterPasswordHash passwordUpdatedAt').lean();
@@ -258,14 +260,21 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
       failureReason: null,
     }).catch(() => {});
 
-    // Create session in database
+    // Create session in memory immediately and persist to MongoDB without blocking the unlock response
     const sessionToken = generateSessionToken();
     const parsedTimeout = typeof timeoutMs === 'number' && timeoutMs >= 0 ? timeoutMs : 900000;
     const parsedMaxSession = typeof maxSessionMs === 'number' && maxSessionMs > 0 ? maxSessionMs : (parsedTimeout > 0 ? parsedTimeout * 3 : 0);
     const expiresAt = parsedMaxSession > 0 ? new Date(Date.now() + parsedMaxSession) : (parsedTimeout > 0 ? new Date(Date.now() + parsedTimeout) : null);
     const now = new Date();
 
-    const newSession = await AuthSession.create({
+    setActiveSessionCache(sessionToken, {
+      status: 'active',
+      expiresAt: expiresAt ? expiresAt.getTime() : null,
+      loginAt: now.getTime(),
+      cachedAt: Date.now(),
+    });
+
+    AuthSession.create({
       sessionToken,
       ipAddress: clientInfo.ipAddress,
       userAgent: req.headers['user-agent'] || '',
@@ -277,25 +286,19 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
       expiresAt,
       status: 'active',
       logoutReason: null,
-    });
-
-    // Populate memory cache immediately so subsequent client requests resolve in 0ms
-    setActiveSessionCache(sessionToken, {
-      status: 'active',
-      expiresAt: expiresAt ? expiresAt.getTime() : null,
-      loginAt: now.getTime(),
-      cachedAt: Date.now(),
+    }).catch((dbErr) => {
+      console.error('[Auth] Failed to persist session:', dbErr);
     });
 
     // Set secure HTTP-only cookie on response for maximum browser security
     const cookieMaxAge = parsedMaxSession > 0 ? parsedMaxSession : (parsedTimeout > 0 ? parsedTimeout : 24 * 60 * 60 * 1000);
-    res.cookie('tasksmanager_session_token', newSession.sessionToken, getSessionCookieOptions(cookieMaxAge));
+    res.cookie('tasksmanager_session_token', sessionToken, getSessionCookieOptions(cookieMaxAge));
 
     const passwordUpdatedAt = cachedUpdatedAt ? cachedUpdatedAt.toISOString() : null;
 
     res.json({
       valid: true,
-      sessionToken: newSession.sessionToken,
+      sessionToken,
       passwordUpdatedAt,
       loginAt: now.toISOString(),
     });

@@ -15,6 +15,7 @@ import escalationRoutes from './routes/escalations';
 import { downloadAttachment } from './controllers/attachmentController';
 import { errorHandler } from './middleware/errorHandler';
 import { sessionValidator } from './middleware/sessionValidator';
+import { getCachedPasswordInfo } from './controllers/settingsController';
 import { isOriginAllowed } from './utils/security';
 
 const app = express();
@@ -82,9 +83,11 @@ app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`🚀  Server running on http://localhost:${PORT}`);
-  connectDB().catch((err) => {
-    console.error('❌  Failed to connect to MongoDB:', err);
-  });
+  connectDB()
+    .then(() => getCachedPasswordInfo())
+    .catch((err) => {
+      console.error('❌  Failed to connect to MongoDB:', err);
+    });
 });
 
 export default app;
