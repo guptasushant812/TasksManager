@@ -39,6 +39,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [showConfirmGenerate, setShowConfirmGenerate] = useState(false);
   const [removeCardIndex, setRemoveCardIndex] = useState<number | null>(null);
+  const [validationSummary, setValidationSummary] = useState<string | null>(null);
 
   // Single-task regeneration state
   const [activeRegenIndex, setActiveRegenIndex] = useState<number | null>(null);
@@ -99,7 +100,16 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
         if (serverDraft && (serverDraft.rawText?.trim() || (Array.isArray(serverDraft.drafts) && serverDraft.drafts.length > 0))) {
           const newText = typeof serverDraft.rawText === 'string' ? serverDraft.rawText : '';
           const newDrafts = Array.isArray(serverDraft.drafts)
-            ? serverDraft.drafts.map((d: any) => ({ ...d, id: d.id || generateId() }))
+            ? serverDraft.drafts.map((d: any) => {
+                const contact = typeof d.contactPerson === 'string' ? d.contactPerson.trim() : '';
+                const given = typeof d.givenBy === 'string' ? d.givenBy.trim() : '';
+                const resolvedGiven = given || contact || '';
+                return {
+                  ...d,
+                  id: d.id || generateId(),
+                  givenBy: resolvedGiven ? normalizeGivenBy(resolvedGiven) : '',
+                };
+              })
             : [];
           const newStep = serverDraft.step || (newDrafts.length > 0 ? 'preview' : 'input');
 
@@ -184,8 +194,20 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     setShowConfirmGenerate(false);
     const result = await generateDrafts(rawText, keyOverride, providerOverride);
     if (result && result.length > 0) {
-      setDrafts(result.map(d => ({ ...d, id: d.id || generateId() })));
+      setDrafts(
+        result.map((d) => {
+          const contact = typeof d.contactPerson === 'string' ? d.contactPerson.trim() : '';
+          const given = typeof d.givenBy === 'string' ? d.givenBy.trim() : '';
+          const resolvedGiven = given || contact || '';
+          return {
+            ...d,
+            id: d.id || generateId(),
+            givenBy: resolvedGiven ? normalizeGivenBy(resolvedGiven) : '',
+          };
+        })
+      );
       setStep('preview');
+      setValidationSummary(null);
     }
   }
 
@@ -231,6 +253,10 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     const updatedDraft = currentDraft ? { ...currentDraft, [field]: value } : { [field]: value };
     const fieldErr = validateSingleField(field, value, updatedDraft as any);
 
+    if (validationSummary) {
+      setValidationSummary(null);
+    }
+
     setErrors((prev) => {
       const next = { ...prev };
       if (fieldErr) {
@@ -267,7 +293,54 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
   }
 
   async function handleSave() {
-    if (drafts.length === 0 || !validateDrafts()) return;
+    if (drafts.length === 0) return;
+
+    const errs: Record<string, string> = {};
+    let firstInvalidIndex = -1;
+    let firstInvalidField = '';
+
+    drafts.forEach((d, i) => {
+      const fieldErrs = validateTaskForm(d);
+      Object.entries(fieldErrs).forEach(([field, msg]) => {
+        errs[`${i}-${field}`] = msg;
+        if (firstInvalidIndex === -1) {
+          firstInvalidIndex = i;
+          firstInvalidField = field;
+        }
+      });
+    });
+
+    setErrors(errs);
+
+    if (Object.keys(errs).length > 0) {
+      const taskNum = firstInvalidIndex + 1;
+      const fieldLabel =
+        firstInvalidField === 'givenBy'
+          ? 'Given By'
+          : firstInvalidField === 'title'
+          ? 'Task Title'
+          : firstInvalidField === 'description'
+          ? 'Description'
+          : firstInvalidField === 'date'
+          ? 'Task Date'
+          : 'required fields';
+
+      setValidationSummary(`Please complete ${fieldLabel} for Task ${taskNum} before saving.`);
+
+      setTimeout(() => {
+        const cardElem = document.getElementById(`draft-task-card-${firstInvalidIndex}`);
+        if (cardElem) {
+          cardElem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const targetInput = cardElem.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+            `#field-${firstInvalidField}, [name="${firstInvalidField}"], input[style*="var(--high)"], textarea[style*="var(--high)"]`
+          );
+          targetInput?.focus();
+        }
+      }, 60);
+      return;
+    }
+
+    setValidationSummary(null);
     setSaving(true);
     isDeletingRef.current = true;
     if (saveTimerRef.current) {
@@ -358,6 +431,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     setDrafts([]);
     setStep('input');
     setErrors({});
+    setValidationSummary(null);
     setShowDiscardConfirm(false);
     setActiveRegenIndex(null);
     setRegenInstruction('');
@@ -907,6 +981,37 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
         </div>
       )}
 
+      {validationSummary && (
+        <div 
+          style={{ 
+            marginBottom: 20, 
+            padding: '12px 16px', 
+            background: 'var(--high-bg)', 
+            border: '1px solid rgba(239,68,68,0.3)', 
+            borderRadius: 'var(--radius-md)', 
+            fontSize: 13, 
+            color: 'var(--high)', 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'space-between',
+            gap: 8 
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle style={{ width: 16, height: 16, flexShrink: 0 }} />
+            <span>{validationSummary}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setValidationSummary(null)}
+            style={{ background: 'none', border: 'none', color: 'var(--high)', cursor: 'pointer', padding: 2 }}
+            aria-label="Dismiss message"
+          >
+            <X style={{ width: 14, height: 14 }} />
+          </button>
+        </div>
+      )}
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24, marginBottom: 24 }}>
         {drafts.map((draft, i) => {
           const fieldNames = [
@@ -938,6 +1043,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
           return (
             <div 
               key={draft.id || i} 
+              id={`draft-task-card-${i}`}
               className="card ai-task-draft-card animate-fade-in" 
               style={{ 
                 padding: 20, 
@@ -1172,12 +1278,22 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
           padding: '14px 24px',
           borderTop: '1px solid var(--border-subtle)', justifyContent: 'space-between',
           alignItems: 'center', background: 'var(--bg-elevated)',
-          flexShrink: 0
+          flexShrink: 0,
+          flexWrap: 'wrap',
         }}
       >
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          Closing will preserve your draft automatically.
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+          {validationSummary ? (
+            <span style={{ fontSize: 12, color: 'var(--high)', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+              <AlertTriangle style={{ width: 14, height: 14, flexShrink: 0 }} />
+              {validationSummary}
+            </span>
+          ) : (
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Closing will preserve your draft automatically.
+            </span>
+          )}
+        </div>
 
         <div style={{ display: 'flex', gap: 10 }}>
           <button 
