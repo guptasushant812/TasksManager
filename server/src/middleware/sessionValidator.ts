@@ -12,17 +12,35 @@ export interface CachedSession {
 }
 
 const activeSessionCache = new Map<string, CachedSession>();
+const invalidatedTokens = new Map<string, number>();
+let globalInvalidatedAt = 0;
 
 export function setActiveSessionCache(token: string, sessionData: CachedSession): void {
   activeSessionCache.set(token, sessionData);
 }
 
 export function invalidateSessionCache(token?: string): void {
+  const now = Date.now();
   if (token) {
     activeSessionCache.delete(token);
+    invalidatedTokens.set(token, now);
+    // Prune entries older than 2 minutes to keep memory bounded
+    if (invalidatedTokens.size > 200) {
+      for (const [k, ts] of invalidatedTokens) {
+        if (now - ts > 120000) invalidatedTokens.delete(k);
+      }
+    }
   } else {
     activeSessionCache.clear();
+    globalInvalidatedAt = now;
   }
+}
+
+export function isSessionInvalidated(token: string, loginAtMs: number): boolean {
+  if (globalInvalidatedAt > 0 && loginAtMs <= globalInvalidatedAt) {
+    return true;
+  }
+  return invalidatedTokens.has(token);
 }
 
 export function parseCookies(cookieHeader?: string): Record<string, string> {

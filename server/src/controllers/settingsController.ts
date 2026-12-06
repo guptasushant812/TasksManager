@@ -3,7 +3,12 @@ import Settings from '../models/Settings';
 import AuthSession from '../models/AuthSession';
 import LoginAttempt from '../models/LoginAttempt';
 import { parseClientInfo } from '../utils/deviceParser';
-import { invalidateSessionCache, parseCookies, setActiveSessionCache } from '../middleware/sessionValidator';
+import {
+  invalidateSessionCache,
+  isSessionInvalidated,
+  parseCookies,
+  setActiveSessionCache,
+} from '../middleware/sessionValidator';
 import {
   hashPassword,
   verifyPassword,
@@ -31,6 +36,7 @@ function extractRequestToken(req: Request): string | undefined {
 let cachedPasswordHash: string | null = null;
 let cachedPasswordUpdatedAt: Date | null = null;
 let lastPasswordCacheTime = 0;
+let inFlightPasswordFetch: Promise<{ hash: string | null; updatedAt: Date | null }> | null = null;
 
 const PASSWORD_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -39,11 +45,20 @@ export async function getCachedPasswordInfo(): Promise<{ hash: string | null; up
   if (cachedPasswordHash && now - lastPasswordCacheTime < PASSWORD_CACHE_TTL_MS) {
     return { hash: cachedPasswordHash, updatedAt: cachedPasswordUpdatedAt };
   }
-  const settings = await Settings.findOne({}, 'masterPasswordHash passwordUpdatedAt').lean();
-  cachedPasswordHash = settings?.masterPasswordHash || null;
-  cachedPasswordUpdatedAt = settings?.passwordUpdatedAt ? new Date(settings.passwordUpdatedAt) : null;
-  lastPasswordCacheTime = now;
-  return { hash: cachedPasswordHash, updatedAt: cachedPasswordUpdatedAt };
+  if (!inFlightPasswordFetch) {
+    inFlightPasswordFetch = Settings.findOne({}, 'masterPasswordHash passwordUpdatedAt')
+      .lean()
+      .then((settings) => {
+        cachedPasswordHash = settings?.masterPasswordHash || null;
+        cachedPasswordUpdatedAt = settings?.passwordUpdatedAt ? new Date(settings.passwordUpdatedAt) : null;
+        lastPasswordCacheTime = Date.now();
+        return { hash: cachedPasswordHash, updatedAt: cachedPasswordUpdatedAt };
+      })
+      .finally(() => {
+        inFlightPasswordFetch = null;
+      });
+  }
+  return inFlightPasswordFetch;
 }
 
 export async function getCachedPasswordUpdatedAt(): Promise<Date | null> {
@@ -150,6 +165,57 @@ export async function getMasterPasswordHash(req: Request, res: Response, next: N
   }
 }
 
+const SESSION_PERSIST_RETRY_DELAYS_MS = [0, 250, 750];
+
+/**
+ * Persists a newly unlocked session to MongoDB with bounded retries.
+ * Uses $setOnInsert upsert so retries are idempotent and never create duplicates,
+ * and evicts the in-memory cache if all attempts fail.
+ */
+export async function persistAuthSessionWithRetry(
+  payload: {
+    sessionToken: string;
+    ipAddress: string;
+    userAgent: string;
+    browser: string;
+    os: string;
+    device: string;
+    loginAt: Date;
+    lastActiveAt: Date;
+    expiresAt: Date | null;
+    status: 'active';
+    logoutReason: null;
+  },
+  loginAtMs: number,
+  retryDelaysMs: number[] = SESSION_PERSIST_RETRY_DELAYS_MS
+): Promise<boolean> {
+  for (let attempt = 0; attempt < retryDelaysMs.length; attempt++) {
+    const delay = retryDelaysMs[attempt];
+    if (delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+
+    if (isSessionInvalidated(payload.sessionToken, loginAtMs)) {
+      return false;
+    }
+
+    try {
+      await AuthSession.updateOne(
+        { sessionToken: payload.sessionToken },
+        { $setOnInsert: payload },
+        { upsert: true }
+      );
+      return true;
+    } catch (dbErr) {
+      if (attempt === retryDelaysMs.length - 1) {
+        console.error('[Auth] Failed to persist session after retries:', dbErr);
+        invalidateSessionCache(payload.sessionToken);
+      }
+    }
+  }
+  return false;
+}
+
 export async function verifyMasterPassword(req: Request, res: Response, next: NextFunction) {
   try {
     const { password, timeoutMs, maxSessionMs } = req.body;
@@ -242,11 +308,14 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     // Password is valid - reset failed attempts
     resetFailedAttempts(clientInfo.ipAddress);
 
-    // Auto-upgrade legacy hash to modern scrypt hash seamlessly
+    // Auto-upgrade legacy hash to modern scrypt hash only after DB write succeeds
     if (!storedHash.startsWith('scrypt:')) {
       const upgradedHash = hashPassword(trimmed);
-      Settings.updateOne({}, { $set: { masterPasswordHash: upgradedHash } }).catch(() => {});
-      invalidatePasswordCache(cachedUpdatedAt, upgradedHash);
+      Settings.updateOne({}, { $set: { masterPasswordHash: upgradedHash } })
+        .then(() => {
+          invalidatePasswordCache(cachedUpdatedAt, upgradedHash);
+        })
+        .catch(() => {});
     }
 
     // Record successful login attempt asynchronously
@@ -274,21 +343,22 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
       cachedAt: Date.now(),
     });
 
-    AuthSession.create({
-      sessionToken,
-      ipAddress: clientInfo.ipAddress,
-      userAgent: req.headers['user-agent'] || '',
-      browser: clientInfo.browser,
-      os: clientInfo.os,
-      device: clientInfo.device,
-      loginAt: now,
-      lastActiveAt: now,
-      expiresAt,
-      status: 'active',
-      logoutReason: null,
-    }).catch((dbErr) => {
-      console.error('[Auth] Failed to persist session:', dbErr);
-    });
+    persistAuthSessionWithRetry(
+      {
+        sessionToken,
+        ipAddress: clientInfo.ipAddress,
+        userAgent: req.headers['user-agent'] || '',
+        browser: clientInfo.browser,
+        os: clientInfo.os,
+        device: clientInfo.device,
+        loginAt: now,
+        lastActiveAt: now,
+        expiresAt,
+        status: 'active',
+        logoutReason: null,
+      },
+      now.getTime()
+    );
 
     // Set secure HTTP-only cookie on response for maximum browser security
     const cookieMaxAge = parsedMaxSession > 0 ? parsedMaxSession : (parsedTimeout > 0 ? parsedTimeout : 24 * 60 * 60 * 1000);
