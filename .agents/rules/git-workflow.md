@@ -26,28 +26,34 @@ Before running any Git command that changes state:
 
 ## 4. Commit Message Quality Gate
 
-Every commit message must satisfy the **50/72 Layman Rule**:
-1. **Subject Line (Title)**:
-   - Maximum 50 characters.
+Every commit message must follow the **Simple Everyday 50/72 Rule**:
+1. **Check the Real Task & Diff First**:
+   - Inspect `git status` and `git diff` for only the files in the current task; ignore unrelated work in the folder.
+   - Match the real problem or request from the user's message or screenshot. Never invent a fake problem or guess details.
+   - **Ask When Unsure**: If something about the fix or file grouping is unclear, stop and ask the user before writing the message.
+2. **Title (Subject Line)**:
+   - Maximum 50 characters (72 max only if needed for clarity).
    - Start with Conventional Commit type (`feat:`, `fix:`, `refactor:`, `style:`, `chore:`, `docs:`, `perf:`).
-   - Imperative present-tense mood (e.g., "add", "fix", "update", not "added" or "fixing").
-   - Capitalized first letter of the description.
+   - Start the description with a lowercase action word (`add`, `fix`, `show`, `stop`, `update`, `remove`).
    - **No trailing period**.
-2. **Blank Line**: Exactly one blank line between the subject and the body.
-3. **Body**:
+3. **Blank Line**: Exactly one empty line between the title and the body.
+4. **Body**:
    - Wrapped cleanly at 72 characters or fewer per line.
-   - Written in **simple everyday words (layman terms)** that any user or non-technical teammate can easily understand.
-   - Explains **what** was changed and **why** (the problem solved or convenience added).
-   - Capitalize the first letter of each sentence; end sentences with proper punctuation.
-4. **Banned Words & Artifacts**:
-   - Zero tolerance for AI prompt references (e.g., `MediaQueryPrompt.md`, requirement file names, mock image names).
-   - Zero tolerance for corporate hype or buzzwords (`MNC`, `Poka-Yoke`, `Enterprise grade`, `Zero-defect`).
-   - Zero high-English design/architecture jargon where plain words work better:
-     - Replace *harmonize* $\rightarrow$ *match* or *blend*
-     - Replace *prune* $\rightarrow$ *remove* or *hide*
-     - Replace *ephemeral filesystems* $\rightarrow$ *temporary server storage*
-     - Replace *schema markup* $\rightarrow$ *search preview details*
-     - Replace *production domain* $\rightarrow$ *live website address*
+   - Write **1 or 2 proper, complete sentences** (up to 3 only for very big changes) with no bullet points and without repeating the title.
+   - *For bug fixes*: explain what was going wrong, then what works properly now.
+   - *For new features or updates*: explain what was missing or needed, then what changed or works now.
+5. **Simple Everyday Words & Clean Language**:
+   - Write clean, properly punctuated sentences in simple everyday words that anyone can understand.
+   - Zero tolerance for AI prompt references (`MediaQueryPrompt.md`, requirement file names, screenshot names) or corporate buzzwords (`MNC`, `Poka-Yoke`, `Enterprise grade`, `Zero-defect`).
+   - Never use hard technical words when simple words work better:
+     - *origin / cross-site* → *other websites / approved sites*
+     - *spoof / forge* → *fake / pretend*
+     - *detect / trigger* → *see / cause / open*
+     - *mask / obfuscate* → *hide with dots*
+     - *restrict / mitigate / harmonize* → *block / stop / match*
+     - *render / display* → *show*
+     - *authentication / credentials* → *login / password*
+     - *session token* → *login session*
 
 ## 5. Post-Operation Verification
 

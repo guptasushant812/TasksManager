@@ -61,32 +61,34 @@ Always follow safe, professional, and disciplined version control practices. Det
 - **No Force-Pushes on Protected Branches**: Never run `git push --force` or `--force-with-lease` on `main` unless the user explicitly requested a history rewrite.
 - **Targeted Staging Only**: Avoid `git add .` or `git add -A` when untracked scratch or unrelated files are present. Stage only task-specific files and inspect with `git diff --staged`.
 
-### 2. Commit Message Standards (The 50/72 Layman DRY Standard)
-Every commit message must follow clean, meaningful everyday English in a professional developer tone, strictly adhering to the 50/72 rule and DRY principles:
-- **Subject Line**: $\le 50$ characters (up to 72 max if necessary for clarity), imperative mood, capitalized, conventional prefix (`feat:`, `fix:`, `style:`, `refactor:`, `chore:`, `perf:`, `docs:`), no trailing period.
-- **Blank Line**: Exactly one blank line separating subject and body.
-- **Body**: Wrapped at $\le 72$ characters per line. Written in **simple everyday words (layman terms)** explaining what changed and why.
-- **Strictly DRY Structure (Problem + Fix in 2 Sentences)**:
-  - **Sentence 1 (The Problem)**: What was wrong, missing, or happening by mistake.
-  - **Sentence 2 (The Fix)**: What is done now and what changed for the user.
-  - Never repeat words, ideas, or restate the subject. No filler padding.
-- **Simple Everyday Words Only**: Never use hard words, design jargon, or formal academic terms.
-  - Avoid: `dismissal`, `distorted`, `mitigate`, `orchestrate`, `leverage`.
-  - Use: `closing accidentally`, `broke the layout / stretched`, `fix / stop`, `set up`, `use`.
+### 2. Commit Message Standards (Simple Everyday 50/72 Rule)
+Every commit message must be written in simple, natural everyday English with proper sentences, based strictly on the real task and actual code changes:
+- **Check Facts First (No Guessing)**:
+  - Run `git status` and read `git diff` for only the files in this task before writing a message. Never include unrelated or excluded files.
+  - Match the real problem or request the user shared. Never invent a bug or fake reason just to fill space.
+  - **Ask When Unsure**: If the problem, goal, or file grouping is unclear, ask the user before writing the commit message.
+- **Title (Subject Line)**: $\le 50$ characters ($72$ max if needed), conventional prefix (`feat:`, `fix:`, `style:`, `refactor:`, `chore:`, `perf:`, `docs:`), start with a lowercase action word (`add`, `fix`, `show`, `stop`, `update`, `remove`), no trailing period.
+- **Blank Line**: Exactly one empty line separating the title and the body.
+- **Body**: Wrapped at $\le 72$ characters per line. Write **1 or 2 proper, complete sentences** (up to 3 only for very big changes). No bullet lists, no filler, and do not repeat the title.
+  - *For bug fixes*: Sentence 1 = what was going wrong; Sentence 2 = what works properly now.
+  - *For new features or updates*: Sentence 1 = what was missing or needed; Sentence 2 = what changed or works now.
+- **Simple Everyday Words Only**: Write clean, properly punctuated sentences that anyone can understand. Never use hard technical words, corporate buzzwords, raw code/error names, or prompt/screenshot names.
+  - Avoid: `cross-site`, `origin`, `spoof`, `mitigate`, `harmonize`, `orchestrate`, `dismissal`, `distorted`, `detect`, `trigger`, `mask`, `render`, `authentication`.
+  - Use: `other websites`, `approved sites`, `fake`, `fix / stop`, `match`, `set up`, `closing accidentally`, `broke the layout`, `see`, `cause / open`, `hide with dots`, `show`, `login / password`.
 - **Reference Examples (Gold Standard)**:
   ```text
-  fix(tasks): stop accidental modal close on click and escape
+  fix(auth): stop browsers from saving the passcode
 
-  Clicking outside or pressing Escape closed the modal and lost unsaved work.
-  Now the dialog stays open, asks before discarding changes, and adds clear header navigation.
+  Browsers treated the passcode box like a normal login and asked to save it.
+  Now the passcode hides with dots, and the save password popup never shows.
   ```
   ```text
-  feat(tasks): add input validation, minimum text limits, and fix date layout
+  fix(tasks): show InProgress first in status notes
 
-  Empty forms or single letters were accepted, and date errors broke the row layout.
-  Now required fields show a star (*), inputs check minimum letters as you type, and date rows stay aligned.
+  Status notes showed Pending before InProgress.
+  Now they show InProgress first, then Pending, and then Completed.
   ```
-- **Pre-Commit Verification**: Always present the exact proposed commit title and body to the user in chat for confirmation before committing and pushing.
+- **Pre-Commit Verification**: Always show the exact proposed commit title, body, and targeted files to the user in chat for confirmation before committing or pushing.
 
 ### 3. Logical Commit Separation & Decision-Making Rule
 - **One Logical Task = One Commit**: Group changes by their objective, not blindly by file counts, folders, or modules.

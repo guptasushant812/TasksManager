@@ -18,22 +18,24 @@ wrapped cleanly at 72 characters or fewer.
 Fixes #123 (optional issue footer)
 ```
 
-### The 50/72 Rule
-1. **Subject Line ($\le 50$ Characters)**:
-   - Must be 50 characters or fewer.
-   - Start with Conventional Commit type and optional scope (e.g., `feat(tasks):`, `fix(auth):`).
-   - Use the **imperative mood** (e.g., "add", "fix", "update", "remove" — as if completing the sentence: *"If applied, this commit will..."*).
-   - Capitalize the first word of the description.
+### The 50/72 Rule (Simple Everyday Words)
+1. **Check the Real Problem & Diff First**:
+   - Always inspect `git status` and `git diff` for only the files in the current task before writing a message. Never write about unrelated work in the folder.
+   - Match the real problem or request the user shared. Never guess or invent a fake problem.
+   - If you are unsure about what problem was solved or which files belong together, **ask the user first**.
+2. **Title ($\le 50$ Characters)**:
+   - Must be 50 characters or fewer (72 max only if needed for clarity).
+   - Start with Conventional Commit type and optional area (e.g., `feat(tasks):`, `fix(auth):`).
+   - Start the summary with a lowercase action word (`add`, `fix`, `show`, `stop`, `update`, `remove`).
    - **Never end with a period (`.`)**.
-2. **Blank Line**:
-   - Always place one blank line between the subject and the body. Without this blank line, Git tools like `rebase`, `log --oneline`, and GitHub UI cannot distinguish the title from the body.
-3. **Body (Wrapped at $\le 72$ Characters per line)**:
-   - Explains **what** was changed and **why** (the problem solved or convenience provided).
-   - Does not explain the code line-by-line (the diff already shows that).
-   - Written in **everyday layman terms** (plain English).
-   - Wrapped cleanly at 72 characters so it renders comfortably across terminals, emails, and web interfaces.
-   - **Strictly DRY & No Padding**: Never repeat words, restate the subject, or add filler sentences just to make paragraphs longer. State the problem and the fix in 1 to 2 crisp, direct sentences. If it can be explained in 2 lines, never stretch it to 4 lines.
-4. **Footer (Optional)**:
+3. **Blank Line**:
+   - Always place one empty line between the title and the body. Without this blank line, Git tools like `rebase`, `log --oneline`, and GitHub UI cannot separate the title from the body.
+4. **Body (Wrapped at $\le 72$ Characters per line)**:
+   - Write **1 or 2 proper, complete sentences** (up to 3 only for very big changes) in **simple everyday words**.
+   - Never use bullet lists, filler sentences, or repeat the title.
+   - *For bug fixes*: Sentence 1 = what was going wrong; Sentence 2 = what works properly now.
+   - *For new features or updates*: Sentence 1 = what was missing or needed; Sentence 2 = what changed or works now.
+5. **Footer (Optional)**:
    - Issue references (e.g., `Fixes #42`, `Closes #18`).
    - Breaking changes marked with `BREAKING CHANGE: description`.
 
@@ -91,6 +93,12 @@ Never use difficult design jargon, high English, or raw implementation mechanics
 | *debounced search* | *search that waits briefly as you type* | Explains the action in human terms. |
 | *hydration mismatch / warning* | *display sync warning on page load* | Plain description of the visual issue. |
 | *soft-delete protection* | *keep deleted tasks safely archived* | Plain explanation of safety. |
+| *origin / cross-site* | *other websites / approved sites* | Plain words anyone can understand. |
+| *spoof / forge* | *fake / pretend* | Direct everyday words. |
+| *detect / trigger* | *see / cause / open* | Simple action verbs. |
+| *mask / obfuscate* | *hide with dots* | Describes what the user sees on screen. |
+| *authentication / credentials* | *login / password* | Everyday words for signing in. |
+| *session token* | *login session* | Simple explanation without token jargon. |
 
 ---
 
