@@ -7,6 +7,7 @@ import { toIsoDate } from '@/lib/dates';
 import TaskFormFields from './TaskFormFields';
 import { normalizeGivenBy } from '@/lib/normalizeGivenBy';
 import { validateSingleField, validateTaskForm } from '@/lib/taskValidation';
+import { showSuccessToast } from '@/lib/toast';
 import { X, Save, Sparkles, RefreshCw, Check, CloudCheck, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAiDraft } from '@/hooks/useAiDraft';
 import AiQuotaModal from './AiQuotaModal';
@@ -359,6 +360,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       }, 1300);
 
       setAiNotice('AI suggestions applied');
+      showSuccessToast('AI suggestions applied to your task');
       if (aiNoticeTimeoutRef.current) clearTimeout(aiNoticeTimeoutRef.current);
       aiNoticeTimeoutRef.current = setTimeout(() => {
         setAiNotice(null);

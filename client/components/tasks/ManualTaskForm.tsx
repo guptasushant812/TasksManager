@@ -17,8 +17,10 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
+  Check,
 } from 'lucide-react';
 import { fetchManualDraftState, saveManualDraftState, deleteManualDraftState } from '@/lib/aiDraftService';
+import { showSuccessToast } from '@/lib/toast';
 
 export type SyncStatus = 'idle' | 'saving' | 'synced' | 'local_only';
 
@@ -90,6 +92,10 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
   const [drafts, setDrafts] = useState<DraftTask[]>([createEmptyDraft(defaultFilters)]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [saveProgress, setSaveProgress] = useState<{ current: number; total: number } | null>(null);
+  const [createdTasks, setCreatedTasks] = useState<Array<{ taskId: string; title: string }>>([]);
+  const [saveSucceeded, setSaveSucceeded] = useState(false);
+  const hasCompletedRef = useRef(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [isRestoring, setIsRestoring] = useState(true);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -133,6 +139,17 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
       onProcessingChange?.(false);
     };
   }, [isProcessing, onProcessingChange]);
+
+  useEffect(() => {
+    if (!saveSucceeded) return;
+    const timer = setTimeout(() => {
+      if (!hasCompletedRef.current) {
+        hasCompletedRef.current = true;
+        onSaved();
+      }
+    }, 1600);
+    return () => clearTimeout(timer);
+  }, [saveSucceeded, onSaved]);
 
   useEffect(() => {
     let isMounted = true;
@@ -461,14 +478,19 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
   async function handleSubmit() {
     if (drafts.length === 0 || !validateDrafts()) return;
     setSaving(true);
+    setSaveProgress({ current: 0, total: drafts.length });
+    const savedList: Array<{ taskId: string; title: string }> = [];
+
     try {
-      for (const d of drafts) {
+      for (let i = 0; i < drafts.length; i++) {
+        const d = drafts[i];
+        setSaveProgress({ current: i + 1, total: drafts.length });
         const status = (d.workStatus || 'Pending') as WorkStatus;
         const ipReason = d.inProgressReason || (status === 'InProgress' ? d.reason : '');
         const pReason = d.pendingReason || (status === 'Pending' ? d.reason : '');
         const cRemarks = d.completedRemarks || (status === 'Completed' ? d.remarks : '');
 
-        await createTask({
+        const created = await createTask({
           ...d,
           givenBy: normalizeGivenBy(d.givenBy),
           priority: (d.priority || 'Medium') as Priority,
@@ -482,14 +504,32 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
           dueDate: d.dueDate ? new Date(d.dueDate).toISOString() : undefined,
           userId: null,
         });
+        savedList.push({ taskId: created.taskId, title: created.title });
       }
       isDeletingRef.current = true;
       await deleteManualDraftState();
-      onSaved();
+      setCreatedTasks(savedList);
+      hasCompletedRef.current = false;
+      setSaveSucceeded(true);
+      showSuccessToast(
+        savedList.length === 1
+          ? 'Task added to your list'
+          : `${savedList.length} tasks added to your list`
+      );
     } catch (err) {
-      setErrors({ submit: err instanceof Error ? err.message : 'Failed to save tasks' });
+      if (savedList.length > 0) {
+        setDrafts((prev) => prev.slice(savedList.length));
+        setErrors({
+          submit: `Saved ${savedList.length} task${savedList.length > 1 ? 's' : ''}, but couldn't save the remaining ${drafts.length - savedList.length}. Please try again.`,
+        });
+      } else {
+        setErrors({
+          submit: err instanceof Error ? err.message : 'Unable to save tasks right now. Please try again.',
+        });
+      }
     } finally {
       setSaving(false);
+      setSaveProgress(null);
     }
   }
 
@@ -561,6 +601,91 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
       </div>
     );
   };
+
+  if (saveSucceeded) {
+    const count = createdTasks.length;
+    return (
+      <div className="animate-fade-in" style={{ padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+        <div
+          className="animate-slide-up"
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: '50%',
+            background: 'var(--completed-bg)',
+            color: 'var(--completed)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            border: '1px solid rgba(34, 197, 94, 0.25)',
+          }}
+        >
+          <CheckCircle2 style={{ width: 28, height: 28 }} />
+        </div>
+
+        <div className="animate-slide-up">
+          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
+            {count === 1 ? 'Task Added' : `${count} Tasks Added`}
+          </h3>
+          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+            {count === 1
+              ? 'Your new task has been saved to your list.'
+              : 'All new tasks have been saved to your list.'}
+          </p>
+        </div>
+
+        {createdTasks.length > 0 && (
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              maxHeight: 160,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              textAlign: 'left',
+            }}
+          >
+            {createdTasks.map((t) => (
+              <div
+                key={t.taskId}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12,
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Check style={{ width: 13, height: 13, color: 'var(--completed)', flexShrink: 0 }} />
+                <strong style={{ color: 'var(--accent)', flexShrink: 0 }}>{t.taskId}</strong>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            if (!hasCompletedRef.current) {
+              hasCompletedRef.current = true;
+              onSaved();
+            }
+          }}
+          style={{ marginTop: 4, minWidth: 120 }}
+        >
+          Done
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1, overflow: 'hidden', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
@@ -1092,7 +1217,7 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
               onClick={handleSubmit}
               disabled={saving || regeneratingIndex !== null}
             >
-              {saving ? (
+              {saving && saveProgress ? (
                 <>
                   <div
                     className="animate-spin"
@@ -1104,7 +1229,11 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
                       borderRadius: '50%',
                     }}
                   />
-                  <span>Saving {drafts.length > 1 ? `${drafts.length} Tasks` : 'Task'}…</span>
+                  <span>
+                    {drafts.length > 1
+                      ? `Saving ${saveProgress.current}/${saveProgress.total}…`
+                      : 'Saving…'}
+                  </span>
                 </>
               ) : (
                 <>

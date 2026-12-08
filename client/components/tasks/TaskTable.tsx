@@ -1434,7 +1434,10 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
         <FollowUpQuickAdd
           task={quickFollowUpTask}
           onClose={() => setQuickFollowUpTask(null)}
-          onAdded={() => fetchTasks({ ...filters, limit: tableLimit }, true)}
+          onAdded={() => {
+            fetchTasks({ ...filters, limit: tableLimit }, true);
+            showToast('Follow-up note saved');
+          }}
         />
       )}
 

@@ -48,6 +48,26 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifPreferences, setNotifPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIF_PREFS);
+  const [globalToast, setGlobalToast] = useState<string | null>(null);
+  const globalToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const handleToast = (e: Event) => {
+      const msg = (e as CustomEvent<{ message?: string }>).detail?.message;
+      if (!msg) return;
+      if (globalToastTimerRef.current) clearTimeout(globalToastTimerRef.current);
+      setGlobalToast(msg);
+      globalToastTimerRef.current = setTimeout(() => {
+        setGlobalToast(null);
+        globalToastTimerRef.current = null;
+      }, 3500);
+    };
+    window.addEventListener('app:toast', handleToast);
+    return () => {
+      window.removeEventListener('app:toast', handleToast);
+      if (globalToastTimerRef.current) clearTimeout(globalToastTimerRef.current);
+    };
+  }, []);
 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -614,6 +634,26 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
           onClose={() => setShowModal(false)}
           onSaved={() => { setShowModal(false); onTaskCreated(); }}
         />
+      )}
+
+      {globalToast && (
+        <div className="app-toast app-toast-success" role="status" aria-live="polite" style={{ zIndex: 1400 }}>
+          <div className="app-toast-icon">
+            <CheckCircle2 style={{ width: 16, height: 16 }} />
+          </div>
+          <span className="app-toast-text">{globalToast}</span>
+          <button
+            type="button"
+            className="app-toast-dismiss"
+            onClick={() => {
+              if (globalToastTimerRef.current) clearTimeout(globalToastTimerRef.current);
+              setGlobalToast(null);
+            }}
+            aria-label="Dismiss notification"
+          >
+            <X style={{ width: 14, height: 14 }} />
+          </button>
+        </div>
       )}
     </>
   );

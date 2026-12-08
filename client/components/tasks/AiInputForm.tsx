@@ -13,6 +13,7 @@ import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 import { fetchAiDraftState, saveAiDraftState, deleteAiDraftState } from '@/lib/aiDraftService';
 import { normalizeGivenBy } from '@/lib/normalizeGivenBy';
 import { validateSingleField, validateTaskForm } from '@/lib/taskValidation';
+import { showSuccessToast } from '@/lib/toast';
 
 function generateId(): string {
   return typeof crypto !== 'undefined' && crypto.randomUUID
@@ -395,6 +396,11 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       setCreatedTasks(savedList);
       hasCompletedRef.current = false;
       setStep('success');
+      showSuccessToast(
+        savedList.length === 1
+          ? 'Task added to your list'
+          : `${savedList.length} tasks added to your list`
+      );
       deleteAiDraftState().catch(() => {});
     } catch (err) {
       isDeletingRef.current = false;

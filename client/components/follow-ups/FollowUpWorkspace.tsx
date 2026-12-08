@@ -13,6 +13,7 @@ import FollowUpAddModal from './FollowUpAddModal';
 import TaskErrorState from '../ui/TaskErrorState';
 import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, Sparkles, Plus, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { SHORT_MONTHS, toIsoDate, formatDate } from '@/lib/dates';
+import { showSuccessToast } from '@/lib/toast';
 
 interface EmptyStateAction {
   label: string;
@@ -987,6 +988,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
           onClose={() => setAddFollowUpTask(null)}
           onSaved={() => {
             fetchTasks({ ...filters, hasFollowUps: 'true', limit: filters.limit || 15 }, true);
+            showSuccessToast('Follow-up note saved');
           }}
         />
       )}

@@ -7,6 +7,7 @@ import { formatDate } from '@/lib/dates';
 import FollowUpTimeline from './FollowUpTimeline';
 import FollowUpForm from './FollowUpForm';
 import EscalationBanner from './EscalationBanner';
+import { showSuccessToast } from '@/lib/toast';
 import ExportMenu from '../tasks/ExportMenu';
 import { ArrowLeft, Plus, Trash2, X, ChevronDown, ChevronUp, User, Calendar, AlertCircle, FileText } from 'lucide-react';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
@@ -137,10 +138,12 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
         }
       }
 
+      const wasEditing = Boolean(editingFollowUp);
       setShowForm(false);
       setEditingFollowUp(null);
       await fetchFollowUps();
       onTaskUpdated?.();
+      showSuccessToast(wasEditing ? 'Follow-up note updated' : 'Follow-up note saved');
     },
     [editingFollowUp, createFollowUp, updateFollowUp, uploadAttachments, deleteAttachment, fetchFollowUps, onTaskUpdated]
   );
@@ -177,6 +180,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
       setDeleteError(null);
       await fetchFollowUps();
       onTaskUpdated?.();
+      showSuccessToast('Follow-up note removed');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete follow-up. Please try again.');
     } finally {
