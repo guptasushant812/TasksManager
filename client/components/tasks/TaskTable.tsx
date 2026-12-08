@@ -14,7 +14,7 @@ import FollowUpPanel from '../follow-ups/FollowUpPanel';
 import FollowUpQuickAdd from '../follow-ups/FollowUpQuickAdd';
 import Link from 'next/link';
 import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, ArrowRight, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { lockSession } from '@/lib/sessionManager';
+import TaskErrorState from '../ui/TaskErrorState';
 
 interface TaskTableProps {
   filters: TaskFilters;
@@ -672,7 +672,7 @@ function getEmptyStateConfig({
 }
 
 export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false }: TaskTableProps) {
-  const { tasks, pagination, loading, error, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
+  const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showFilter, setShowFilter] = useState(false);
@@ -901,74 +901,76 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
 
   return (
     <div className="task-table-root">
-      <div className="task-toolbar">
-        <div className="task-toolbar-search">
-          <SearchBar value={searchInput} onChange={setSearchInput} />
-        </div>
+      {!error && (
+        <div className="task-toolbar">
+          <div className="task-toolbar-search">
+            <SearchBar value={searchInput} onChange={setSearchInput} />
+          </div>
 
-        <div className="task-toolbar-actions">
-          <div ref={filterRef} className="task-toolbar-filter">
+          <div className="task-toolbar-actions">
+            <div ref={filterRef} className="task-toolbar-filter">
+              <button
+                id="btn-filter-sort"
+                className={`task-toolbar-btn ${activeFiltersCount > 0 ? 'btn-primary' : ''}`}
+                onClick={() => setShowFilter(!showFilter)}
+                aria-label="Filter and sort tasks"
+              >
+                <Filter style={{ width: 14, height: 14, flexShrink: 0 }} />
+                <span>Filter</span>
+                {activeFiltersCount > 0 && (
+                  <span className="task-toolbar-badge">
+                    {activeFiltersCount}
+                  </span>
+                )}
+              </button>
+              {showFilter && (
+                <FilterSortPanel
+                  filters={filters}
+                  onFiltersChange={(f) => { onFiltersChange(f); }}
+                  onClose={() => setShowFilter(false)}
+                />
+              )}
+            </div>
+
             <button
-              id="btn-filter-sort"
-              className={`task-toolbar-btn ${activeFiltersCount > 0 ? 'btn-primary' : ''}`}
-              onClick={() => setShowFilter(!showFilter)}
-              aria-label="Filter and sort tasks"
+              id="btn-select-mode"
+              className={`task-toolbar-btn ${selectMode ? 'btn-primary' : ''}`}
+              onClick={() => { setSelectMode(!selectMode); setSelectedIds([]); }}
+              aria-label={selectMode ? 'Exit select mode' : 'Enter select mode'}
             >
-              <Filter style={{ width: 14, height: 14, flexShrink: 0 }} />
-              <span>Filter</span>
-              {activeFiltersCount > 0 && (
+              <CheckSquare style={{ width: 14, height: 14, flexShrink: 0 }} />
+              <span>Select</span>
+              {selectedIds.length > 0 && (
                 <span className="task-toolbar-badge">
-                  {activeFiltersCount}
+                  {selectedIds.length}
                 </span>
               )}
             </button>
-            {showFilter && (
-              <FilterSortPanel
+
+            {selectMode && selectedIds.length > 0 && (
+              <button
+                className="task-toolbar-btn btn-danger"
+                onClick={handleDeleteSelected}
+                aria-label={`Delete ${selectedIds.length} selected tasks`}
+              >
+                <Trash2 style={{ width: 14, height: 14, flexShrink: 0 }} />
+                <span>Delete ({selectedIds.length})</span>
+              </button>
+            )}
+
+            <div className="task-toolbar-export">
+              <ExportMenu
                 filters={filters}
-                onFiltersChange={(f) => { onFiltersChange(f); }}
-                onClose={() => setShowFilter(false)}
+                selectedIds={selectedIds}
+                totalTasks={selectedIds.length > 0 ? selectedIds.length : (pagination?.total ?? tasks.length)}
+                onAddNewTask={() => setShowNewTaskModal(true)}
               />
-            )}
-          </div>
-
-          <button
-            id="btn-select-mode"
-            className={`task-toolbar-btn ${selectMode ? 'btn-primary' : ''}`}
-            onClick={() => { setSelectMode(!selectMode); setSelectedIds([]); }}
-            aria-label={selectMode ? 'Exit select mode' : 'Enter select mode'}
-          >
-            <CheckSquare style={{ width: 14, height: 14, flexShrink: 0 }} />
-            <span>Select</span>
-            {selectedIds.length > 0 && (
-              <span className="task-toolbar-badge">
-                {selectedIds.length}
-              </span>
-            )}
-          </button>
-
-          {selectMode && selectedIds.length > 0 && (
-            <button
-              className="task-toolbar-btn btn-danger"
-              onClick={handleDeleteSelected}
-              aria-label={`Delete ${selectedIds.length} selected tasks`}
-            >
-              <Trash2 style={{ width: 14, height: 14, flexShrink: 0 }} />
-              <span>Delete ({selectedIds.length})</span>
-            </button>
-          )}
-
-          <div className="task-toolbar-export">
-            <ExportMenu
-              filters={filters}
-              selectedIds={selectedIds}
-              totalTasks={selectedIds.length > 0 ? selectedIds.length : (pagination?.total ?? tasks.length)}
-              onAddNewTask={() => setShowNewTaskModal(true)}
-            />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {activeFiltersCount > 0 && (
+      {!error && activeFiltersCount > 0 && (
         <div className="task-active-filters" style={{
           display: 'flex',
           alignItems: 'center',
@@ -1114,58 +1116,12 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
           </div>
         )}
         {error ? (
-          <div style={{ padding: 40, textAlign: 'center' }}>
-            <p style={{ color: 'var(--high)', marginBottom: 6, fontSize: 13 }}>⚠ {error}</p>
-            {error.toLowerCase().includes('passcode') || error.toLowerCase().includes('locked') ? (
-              <>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 440, marginInline: 'auto', lineHeight: 1.5 }}>
-                  Your workspace session is locked or expired. Enter your passcode to unlock and view your tasks.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => lockSession('manual')}
-                  style={{
-                    marginTop: 14,
-                    padding: '7px 16px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    borderRadius: 'var(--radius-sm, 6px)',
-                    background: 'var(--accent-primary, #6366f1)',
-                    border: '1px solid var(--accent-primary, #6366f1)',
-                    color: '#fff',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Unlock Workspace
-                </button>
-              </>
-            ) : (
-              <>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 440, marginInline: 'auto', lineHeight: 1.5 }}>
-                  {typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
-                    ? 'Unable to reach backend server. If hosted on Render free tier, the instance may be spinning up from sleep (~30–50s).'
-                    : 'Make sure the backend server is running on port 4000.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => fetchTasks({ ...filters, limit: tableLimit })}
-                  style={{
-                    marginTop: 14,
-                    padding: '6px 14px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    borderRadius: 'var(--radius-sm, 6px)',
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)',
-                    color: 'var(--text-primary)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Retry Connection
-                </button>
-              </>
-            )}
-          </div>
+          <TaskErrorState
+            error={error}
+            errorKind={errorKind}
+            loading={loading}
+            onRetry={() => fetchTasks({ ...filters, limit: tableLimit })}
+          />
         ) : (
           <div className="task-table-scroll" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
             <table className="task-table">

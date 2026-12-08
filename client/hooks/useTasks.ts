@@ -1,25 +1,39 @@
 'use client';
 import { useState, useCallback } from 'react';
 import { Task, TaskFilters, TasksResponse } from '@/types/task';
-import { apiFetch, buildQueryString } from '@/lib/api';
+import { apiFetch, ApiError, ApiErrorKind, buildQueryString } from '@/lib/api';
 
 export function useTasks() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, pages: 1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
 
   const fetchTasks = useCallback(async (filters: TaskFilters = {}, silent = false) => {
-    if (!silent) setLoading(true);
-    if (!silent) setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+      setErrorKind(null);
+    }
     try {
       const qs = buildQueryString(filters as Record<string, string | number | undefined | null>);
       const res = await apiFetch<TasksResponse>(`/api/tasks${qs}`);
       setTasks(res.data);
       setPagination(res.pagination);
       setError(null);
+      setErrorKind(null);
     } catch (err) {
-      if (!silent) setError(err instanceof Error ? err.message : 'Failed to fetch tasks');
+      if (!silent) {
+        if (err instanceof ApiError) {
+          setError(err.message);
+          setErrorKind(err.kind);
+        } else {
+          console.warn('[useTasks Error]', err);
+          setError('Unable to load tasks right now. Please try again.');
+          setErrorKind('server');
+        }
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -47,5 +61,5 @@ export function useTasks() {
     await apiFetch(`/api/tasks/${id}/escalate`, { method: 'POST' });
   }, []);
 
-  return { tasks, pagination, loading, error, fetchTasks, createTask, updateTask, deleteTask, deleteManyTasks, escalateTask };
+  return { tasks, pagination, loading, error, errorKind, fetchTasks, createTask, updateTask, deleteTask, deleteManyTasks, escalateTask };
 }

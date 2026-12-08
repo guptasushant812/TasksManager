@@ -14,6 +14,21 @@ function resolveBaseUrl(): string {
 }
 
 const BASE_URL = resolveBaseUrl();
+
+export type ApiErrorKind = 'network' | 'auth' | 'server' | 'client';
+
+export class ApiError extends Error {
+  kind: ApiErrorKind;
+  status?: number;
+
+  constructor(message: string, kind: ApiErrorKind, status?: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
 type FetchOptions = {
   method?: string;
   body?: unknown;
@@ -44,36 +59,65 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
     config.body = isFormData ? (body as any) : JSON.stringify(body);
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, config);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, config);
+  } catch (networkErr) {
+    console.warn('[API Network Error]', { path, error: networkErr });
+    throw new ApiError(
+      'Unable to reach your workspace right now. Please check your internet connection and try again.',
+      'network'
+    );
+  }
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     if (res.status === 401) {
-      if (typeof window !== 'undefined') {
+      const isVerifyEndpoint = path.includes('/verify-password');
+      if (typeof window !== 'undefined' && !isVerifyEndpoint) {
         const isPasswordChanged = err.error === 'PASSWORD_CHANGED';
         const isSessionExpired = err.error === 'SESSION_EXPIRED';
-        const isVerifyEndpoint = path.includes('/verify-password');
 
-        if (!isVerifyEndpoint) {
-          // If a newer session token was established while this request was in flight, ignore the stale 401
-          const currentStoredToken = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
-          if (sessionToken && currentStoredToken && sessionToken !== currentStoredToken) {
-            throw new Error(err.message || 'Stale session request discarded');
-          }
+        // If a newer session token was established while this request was in flight, ignore the stale 401
+        const currentStoredToken = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
+        if (sessionToken && currentStoredToken && sessionToken !== currentStoredToken) {
+          throw new ApiError('Your session was updated. Please try again.', 'auth', 401);
+        }
 
-          if (isPasswordChanged) {
-            lockSession('manual');
-            localStorage.removeItem(STORAGE_KEYS.PASSWORD_UPDATED_AT);
-          } else if (isSessionExpired) {
-            lockSession('timeout');
-          } else if (err.error === 'INVALID_SESSION' || err.error === 'UNAUTHORIZED' || err.error === 'LOGGED_OUT') {
-            lockSession('manual');
-          }
+        if (isPasswordChanged) {
+          lockSession('manual');
+          localStorage.removeItem(STORAGE_KEYS.PASSWORD_UPDATED_AT);
+        } else if (isSessionExpired) {
+          lockSession('timeout');
+        } else if (err.error === 'INVALID_SESSION' || err.error === 'UNAUTHORIZED' || err.error === 'LOGGED_OUT') {
+          lockSession('manual');
         }
       }
+      if (!isVerifyEndpoint) {
+        console.warn('[API Auth Error]', { path, status: res.status, detail: err });
+      }
+      throw new ApiError(
+        err.message || err.error || 'Your workspace session has expired or is locked.',
+        'auth',
+        res.status
+      );
     }
-    const errorMessage = err.message || err.error || (res.statusText ? `${res.status} ${res.statusText}` : `Request failed with status ${res.status}`);
-    throw new Error(errorMessage);
+
+    if (res.status >= 500) {
+      console.warn('[API Server Error]', { path, status: res.status, detail: err });
+      const isGateway = res.status === 502 || res.status === 503 || res.status === 504;
+      throw new ApiError(
+        isGateway
+          ? 'The workspace is temporarily unavailable. Please try again in a moment.'
+          : 'We ran into a problem loading your data. Please try again in a moment.',
+        isGateway ? 'network' : 'server',
+        res.status
+      );
+    }
+
+    const errorMessage = err.message || err.error || 'Request could not be completed.';
+    console.warn('[API Client Error]', { path, status: res.status, detail: err });
+    throw new ApiError(errorMessage, 'client', res.status);
   }
 
   return res.json() as Promise<T>;

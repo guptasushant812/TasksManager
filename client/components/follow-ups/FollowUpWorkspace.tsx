@@ -10,6 +10,7 @@ import FilterSortPanel from '../tasks/FilterSortPanel';
 import ExportMenu from '../tasks/ExportMenu';
 import FollowUpPanel from './FollowUpPanel';
 import FollowUpAddModal from './FollowUpAddModal';
+import TaskErrorState from '../ui/TaskErrorState';
 import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, Sparkles, Plus, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { SHORT_MONTHS, toIsoDate, formatDate } from '@/lib/dates';
 
@@ -398,7 +399,7 @@ const SORT_LABELS: Record<string, string> = {
 };
 
 export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey }: FollowUpWorkspaceProps) {
-  const { tasks, pagination, loading, error, fetchTasks, deleteManyTasks } = useTasks();
+  const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteManyTasks } = useTasks();
   const { settings } = useEscalation();
 
   const [selectMode, setSelectMode] = useState(false);
@@ -526,78 +527,80 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
 
   return (
     <div className="follow-up-workspace task-table-root">
-      <div className="task-toolbar">
-        <div className="task-toolbar-search">
-          <SearchBar value={searchInput} onChange={setSearchInput} />
-        </div>
+      {!error && (
+        <div className="task-toolbar">
+          <div className="task-toolbar-search">
+            <SearchBar value={searchInput} onChange={setSearchInput} />
+          </div>
 
-        <div className="task-toolbar-actions">
-          <div ref={filterRef} className="task-toolbar-filter">
+          <div className="task-toolbar-actions">
+            <div ref={filterRef} className="task-toolbar-filter">
+              <button
+                id="btn-filter-sort"
+                className={`task-toolbar-btn ${activeFiltersCount > 0 ? 'btn-primary' : ''}`}
+                onClick={() => setShowFilter(!showFilter)}
+                aria-label="Filter and sort follow-ups"
+              >
+                <Filter style={{ width: 14, height: 14, flexShrink: 0 }} />
+                <span>Filter</span>
+                {activeFiltersCount > 0 && (
+                  <span className="task-toolbar-badge">
+                    {activeFiltersCount}
+                  </span>
+                )}
+              </button>
+              {showFilter && (
+                <FilterSortPanel
+                  filters={filters}
+                  onFiltersChange={(f) => {
+                    onFiltersChange(f);
+                  }}
+                  onClose={() => setShowFilter(false)}
+                />
+              )}
+            </div>
+
             <button
-              id="btn-filter-sort"
-              className={`task-toolbar-btn ${activeFiltersCount > 0 ? 'btn-primary' : ''}`}
-              onClick={() => setShowFilter(!showFilter)}
-              aria-label="Filter and sort follow-ups"
+              id="btn-select-mode"
+              className={`task-toolbar-btn ${selectMode ? 'btn-primary' : ''}`}
+              onClick={() => {
+                setSelectMode(!selectMode);
+                setSelectedIds([]);
+              }}
+              aria-label={selectMode ? 'Exit select mode' : 'Enter select mode'}
             >
-              <Filter style={{ width: 14, height: 14, flexShrink: 0 }} />
-              <span>Filter</span>
-              {activeFiltersCount > 0 && (
+              <CheckSquare style={{ width: 14, height: 14, flexShrink: 0 }} />
+              <span>Select</span>
+              {selectedIds.length > 0 && (
                 <span className="task-toolbar-badge">
-                  {activeFiltersCount}
+                  {selectedIds.length}
                 </span>
               )}
             </button>
-            {showFilter && (
-              <FilterSortPanel
-                filters={filters}
-                onFiltersChange={(f) => {
-                  onFiltersChange(f);
-                }}
-                onClose={() => setShowFilter(false)}
+
+            {selectMode && selectedIds.length > 0 && (
+              <button
+                className="task-toolbar-btn btn-danger"
+                onClick={handleDeleteSelected}
+                aria-label={`Delete ${selectedIds.length} selected follow-up tasks`}
+              >
+                <Trash2 style={{ width: 14, height: 14, flexShrink: 0 }} />
+                <span>Delete ({selectedIds.length})</span>
+              </button>
+            )}
+
+            <div className="task-toolbar-export">
+              <ExportMenu
+                filters={{ ...filters, hasFollowUps: 'true' }}
+                selectedIds={selectedIds}
+                totalTasks={selectedIds.length > 0 ? selectedIds.length : (pagination?.total ?? tasks.length)}
               />
-            )}
-          </div>
-
-          <button
-            id="btn-select-mode"
-            className={`task-toolbar-btn ${selectMode ? 'btn-primary' : ''}`}
-            onClick={() => {
-              setSelectMode(!selectMode);
-              setSelectedIds([]);
-            }}
-            aria-label={selectMode ? 'Exit select mode' : 'Enter select mode'}
-          >
-            <CheckSquare style={{ width: 14, height: 14, flexShrink: 0 }} />
-            <span>Select</span>
-            {selectedIds.length > 0 && (
-              <span className="task-toolbar-badge">
-                {selectedIds.length}
-              </span>
-            )}
-          </button>
-
-          {selectMode && selectedIds.length > 0 && (
-            <button
-              className="task-toolbar-btn btn-danger"
-              onClick={handleDeleteSelected}
-              aria-label={`Delete ${selectedIds.length} selected follow-up tasks`}
-            >
-              <Trash2 style={{ width: 14, height: 14, flexShrink: 0 }} />
-              <span>Delete ({selectedIds.length})</span>
-            </button>
-          )}
-
-          <div className="task-toolbar-export">
-            <ExportMenu
-              filters={{ ...filters, hasFollowUps: 'true' }}
-              selectedIds={selectedIds}
-              totalTasks={selectedIds.length > 0 ? selectedIds.length : (pagination?.total ?? tasks.length)}
-            />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {activeFiltersCount > 0 && (
+      {!error && activeFiltersCount > 0 && (
         <div className="task-active-filters" style={{
           display: 'flex',
           alignItems: 'center',
@@ -744,10 +747,13 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
         )}
 
         {error ? (
-          <div style={{ padding: 48, textAlign: 'center' }}>
-            <p style={{ color: 'var(--high)', marginBottom: 6, fontSize: 14, fontWeight: 600 }}>⚠ {error}</p>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Make sure the server is reachable.</p>
-          </div>
+          <TaskErrorState
+            error={error}
+            errorKind={errorKind}
+            loading={loading}
+            itemLabel="follow-ups"
+            onRetry={() => fetchTasks({ ...filters, hasFollowUps: filters.overdueOnly === 'true' ? undefined : 'true', limit: filters.limit || 15 })}
+          />
         ) : tasks.length === 0 && !loading ? (
           (() => {
             const emptyState = getFollowUpEmptyStateConfig({
@@ -890,7 +896,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
         </>
       )}
 
-        {!loading && tasks.length > 0 && (
+        {!loading && !error && tasks.length > 0 && (
           <div
             style={{
               display: 'flex',
