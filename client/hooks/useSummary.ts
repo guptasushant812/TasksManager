@@ -11,7 +11,7 @@ export function useSummary() {
     if (!silent) setLoading(true);
     try {
       const qs = buildQueryString(filters as Record<string, string | number | undefined | null>);
-      const data = await apiFetch<Summary>(`/api/summary${qs}`);
+      const data = await apiFetch<Summary>(`/api/summary${qs}`, { silent });
       setSummary(data);
     } catch {
       // silently fail — summary is non-critical

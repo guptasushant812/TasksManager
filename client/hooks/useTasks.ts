@@ -18,7 +18,7 @@ export function useTasks() {
     }
     try {
       const qs = buildQueryString(filters as Record<string, string | number | undefined | null>);
-      const res = await apiFetch<TasksResponse>(`/api/tasks${qs}`);
+      const res = await apiFetch<TasksResponse>(`/api/tasks${qs}`, { silent });
       setTasks(res.data);
       setPagination(res.pagination);
       setError(null);

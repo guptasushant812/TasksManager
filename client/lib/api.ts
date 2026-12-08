@@ -34,10 +34,11 @@ type FetchOptions = {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  silent?: boolean;
 };
 
 export async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
-  const { method = 'GET', body, headers = {}, signal } = options;
+  const { method = 'GET', body, headers = {}, signal, silent = false } = options;
 
   const sessionToken = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN) : null;
   const passwordUpdatedAt = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.PASSWORD_UPDATED_AT) : null;
@@ -63,7 +64,7 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
   try {
     res = await fetch(`${BASE_URL}${path}`, config);
   } catch (networkErr) {
-    console.warn('[API Network Error]', { path, error: networkErr });
+    if (!silent) console.warn('[API Network Error]', { path, error: networkErr });
     throw new ApiError(
       'Unable to reach your workspace right now. Please check your internet connection and try again.',
       'network'
@@ -93,7 +94,7 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
           lockSession('manual');
         }
       }
-      if (!isVerifyEndpoint) {
+      if (!isVerifyEndpoint && !silent) {
         console.warn('[API Auth Error]', { path, status: res.status, detail: err });
       }
       throw new ApiError(
@@ -104,19 +105,23 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
     }
 
     if (res.status >= 500) {
-      console.warn('[API Server Error]', { path, status: res.status, detail: err });
-      const isGateway = res.status === 502 || res.status === 503 || res.status === 504;
+      if (!silent) console.warn('[API Server Error]', { path, status: res.status, detail: err });
+      const isProxyUnavailable =
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504 ||
+        (res.status === 500 && err?.error === 'Internal Server Error');
       throw new ApiError(
-        isGateway
+        isProxyUnavailable
           ? 'The workspace is temporarily unavailable. Please try again in a moment.'
           : 'We ran into a problem loading your data. Please try again in a moment.',
-        isGateway ? 'network' : 'server',
+        isProxyUnavailable ? 'network' : 'server',
         res.status
       );
     }
 
     const errorMessage = err.message || err.error || 'Request could not be completed.';
-    console.warn('[API Client Error]', { path, status: res.status, detail: err });
+    if (!silent) console.warn('[API Client Error]', { path, status: res.status, detail: err });
     throw new ApiError(errorMessage, 'client', res.status);
   }
 
