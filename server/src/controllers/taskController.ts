@@ -14,14 +14,12 @@ export async function listTasks(req: Request, res: Response, next: NextFunction)
   try {
     const { filter, sort, page, limit, skip } = buildQuery(req.query);
     
+    const idConstraints: mongoose.Types.ObjectId[][] = [];
+
     // Support for hasFollowUps query param
     if (req.query.hasFollowUps === 'true') {
       const distinctTaskIds = await FollowUp.distinct('taskId', { isDeleted: false });
-      if (filter._id) {
-        filter._id = { ...(filter._id as object), $in: distinctTaskIds };
-      } else {
-        filter._id = { $in: distinctTaskIds };
-      }
+      idConstraints.push(distinctTaskIds as mongoose.Types.ObjectId[]);
     }
 
     if (req.query.overdueOnly === 'true') {
@@ -53,34 +51,33 @@ export async function listTasks(req: Request, res: Response, next: NextFunction)
       ).map((id) => new mongoose.Types.ObjectId(id));
 
       filter.workStatus = { $ne: 'Completed' };
-      if (filter._id) {
-        filter._id = { ...(filter._id as object), $in: overdueTaskIds };
-      } else {
-        filter._id = { $in: overdueTaskIds };
-      }
+      idConstraints.push(overdueTaskIds);
     }
 
     if (req.query.escalatedOnly === 'true') {
       delete filter.date;
       const settings = await EscalationSettings.findOne().lean() as any;
       const threshold = settings?.threshold || 3;
-      const escalationsEnabled = settings?.enabled || false;
 
-      let escalatedTaskIds: any[] = [];
-      if (escalationsEnabled) {
-        const countAgg = await FollowUp.aggregate([
-          { $match: { isDeleted: false } },
-          { $group: { _id: '$taskId', count: { $sum: 1 } } },
-          { $match: { count: { $gte: threshold } } },
-        ]);
-        escalatedTaskIds = countAgg.map((c) => c._id);
-      }
+      const countAgg = await FollowUp.aggregate([
+        { $match: { isDeleted: false } },
+        { $group: { _id: '$taskId', count: { $sum: 1 } } },
+        { $match: { count: { $gte: threshold } } },
+      ]);
+      const escalatedTaskIds = countAgg.map((c) => c._id);
+
       filter.workStatus = { $ne: 'Completed' };
-      if (filter._id) {
-        filter._id = { ...(filter._id as object), $in: escalatedTaskIds };
-      } else {
-        filter._id = { $in: escalatedTaskIds };
+      idConstraints.push(escalatedTaskIds);
+    }
+
+    if (idConstraints.length === 1) {
+      filter._id = { $in: idConstraints[0] };
+    } else if (idConstraints.length > 1) {
+      const andList = (filter.$and as Record<string, unknown>[]) || [];
+      for (const ids of idConstraints) {
+        andList.push({ _id: { $in: ids } });
       }
+      filter.$and = andList;
     }
 
     const [tasks, total] = await Promise.all([

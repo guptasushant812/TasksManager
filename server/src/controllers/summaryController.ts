@@ -31,35 +31,18 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
           foreignField: 'taskId',
           pipeline: [
             { $match: { isDeleted: false } },
-            { $sort: { followUpNumber: -1, createdAt: -1 } },
+            { $sort: { followUpNumber: -1, createdAt: -1, followUpDate: -1 } },
           ],
           as: 'followUps'
         }
       },
       {
         $project: {
+          taskId: 1,
+          title: 1,
           dueDate: 1,
           fuCount: { $size: '$followUps' },
           lastFu: { $arrayElemAt: ['$followUps', 0] },
-          hasOverdueFu: {
-            $gt: [
-              {
-                $size: {
-                  $filter: {
-                    input: '$followUps',
-                    as: 'fu',
-                    cond: {
-                      $and: [
-                        { $ne: ['$$fu.nextFollowUpDate', null] },
-                        { $lt: ['$$fu.nextFollowUpDate', now] }
-                      ]
-                    }
-                  }
-                }
-              },
-              0
-            ]
-          }
         }
       }
     ];
@@ -70,17 +53,51 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
     ]);
 
     const threshold = settings?.threshold ?? 3;
-    const escalationsEnabled = settings?.enabled ?? false;
 
     let overdueFollowUps = 0;
     let escalatedTasks = 0;
+    const overdueItems: Array<{
+      _id: string;
+      taskId: string;
+      title: string;
+      dueDate: string | null;
+      nextFollowUpDate: string | null;
+    }> = [];
+    const escalatedItems: Array<{
+      _id: string;
+      taskId: string;
+      title: string;
+      followUpCount: number;
+    }> = [];
 
     for (const task of activeTasksData) {
-      const isFuOverdue = Boolean(task.hasOverdueFu || (task.lastFu?.nextFollowUpDate && new Date(task.lastFu.nextFollowUpDate) < now));
+      const nextFuDate = task.lastFu?.nextFollowUpDate ? new Date(task.lastFu.nextFollowUpDate) : null;
+      const isFuOverdue = Boolean(nextFuDate && nextFuDate < now);
       const isDueOverdue = Boolean(task.dueDate && new Date(task.dueDate) < now);
 
-      if (isFuOverdue || isDueOverdue) overdueFollowUps++;
-      if (escalationsEnabled && task.fuCount >= threshold) escalatedTasks++;
+      if (isFuOverdue || isDueOverdue) {
+        overdueFollowUps++;
+        if (overdueItems.length < 5) {
+          overdueItems.push({
+            _id: String(task._id),
+            taskId: task.taskId,
+            title: task.title,
+            dueDate: task.dueDate ? new Date(task.dueDate).toISOString() : null,
+            nextFollowUpDate: nextFuDate ? nextFuDate.toISOString() : null,
+          });
+        }
+      }
+      if (task.fuCount >= threshold) {
+        escalatedTasks++;
+        if (escalatedItems.length < 5) {
+          escalatedItems.push({
+            _id: String(task._id),
+            taskId: task.taskId,
+            title: task.title,
+            followUpCount: task.fuCount,
+          });
+        }
+      }
     }
 
     res.json({
@@ -90,6 +107,8 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
       total,
       overdueFollowUps,
       escalatedTasks,
+      overdueItems,
+      escalatedItems,
     });
   } catch (err) {
     next(err);

@@ -42,6 +42,21 @@ export interface TaskDraft {
   dueDate: string;
 }
 
+export interface OverdueTaskPreview {
+  _id: string;
+  taskId: string;
+  title: string;
+  dueDate: string | null;
+  nextFollowUpDate: string | null;
+}
+
+export interface EscalatedTaskPreview {
+  _id: string;
+  taskId: string;
+  title: string;
+  followUpCount: number;
+}
+
 export interface Summary {
   inProgress: number;
   pending: number;
@@ -49,6 +64,8 @@ export interface Summary {
   total: number;
   overdueFollowUps?: number;
   escalatedTasks?: number;
+  overdueItems?: OverdueTaskPreview[];
+  escalatedItems?: EscalatedTaskPreview[];
 }
 
 export interface Pagination {

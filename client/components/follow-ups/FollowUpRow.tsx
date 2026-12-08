@@ -40,7 +40,7 @@ export default function FollowUpRow({
   const summary: FollowUpSummary | undefined = task.followUpSummary;
   const count = summary?.count ?? 0;
   const isOverdue = summary?.isOverdue ?? false;
-  const isEscalated = escalationEnabled && count >= escalationThreshold && task.workStatus !== 'Completed';
+  const isEscalated = count >= escalationThreshold && task.workStatus !== 'Completed';
 
   const nextAction = summary?.lastNextAction;
   const nextDate = summary?.nextFollowUpDate;
