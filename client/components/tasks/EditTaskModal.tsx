@@ -65,6 +65,8 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
   const { updateTask } = useTasks();
 
   const [isRegenOpen, setIsRegenOpen] = useState(false);
+  const [regenSuccess, setRegenSuccess] = useState(false);
+  const regenSuccessTimerRef = useRef<NodeJS.Timeout | null>(null);
   const taskKey = task.taskId || task._id;
   const [regenInstruction, setRegenInstruction] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -121,6 +123,9 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       active = false;
       if (saveInstructionTimerRef.current) {
         clearTimeout(saveInstructionTimerRef.current);
+      }
+      if (regenSuccessTimerRef.current) {
+        clearTimeout(regenSuccessTimerRef.current);
       }
     };
   }, [task.taskId, task._id]);
@@ -345,12 +350,19 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
         date: result.date ? toIsoDate(result.date) : prev.date,
         dueDate: result.dueDate ? toIsoDate(result.dueDate) : prev.dueDate,
       }));
-      setIsRegenOpen(false);
+      setErrors({});
+      setRegenSuccess(true);
+      if (regenSuccessTimerRef.current) clearTimeout(regenSuccessTimerRef.current);
+      regenSuccessTimerRef.current = setTimeout(() => {
+        setIsRegenOpen(false);
+        setRegenSuccess(false);
+      }, 1300);
+
       setAiNotice('AI suggestions applied');
       if (aiNoticeTimeoutRef.current) clearTimeout(aiNoticeTimeoutRef.current);
       aiNoticeTimeoutRef.current = setTimeout(() => {
         setAiNotice(null);
-      }, 3000);
+      }, 3500);
     }
   }
 
@@ -719,6 +731,59 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       >
         <div className="app-dialog-accent-bar app-dialog-accent-success" style={{ height: 2.5 }} />
 
+        {regenSuccess ? (
+          <div
+            className="animate-fade-in"
+            style={{
+              padding: '44px 24px',
+              background: 'var(--bg-surface)',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 14,
+            }}
+          >
+            <div
+              className="animate-slide-up"
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: '50%',
+                background: 'rgba(16, 185, 129, 0.14)',
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                color: '#34d399',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 0 24px rgba(16, 185, 129, 0.25)',
+              }}
+            >
+              <CheckCircle2 style={{ width: 28, height: 28 }} />
+            </div>
+            <div className="animate-slide-up">
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Regenerated Successfully
+              </h3>
+              <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+                AI suggestions have been applied to <strong style={{ color: '#34d399' }}>{task.taskId}</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary animate-fade-in"
+              onClick={() => {
+                if (regenSuccessTimerRef.current) clearTimeout(regenSuccessTimerRef.current);
+                setIsRegenOpen(false);
+                setRegenSuccess(false);
+              }}
+              style={{ marginTop: 4, minWidth: 110 }}
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <>
         <div
           className="app-dialog-header"
           style={{
@@ -960,6 +1025,8 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
             )}
           </button>
         </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -971,6 +1038,20 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       {showUpdateConfirm && renderUpdateConfirmModal()}
       {showDiscardConfirm && renderDiscardConfirmModal()}
       {isRegenOpen && renderRegenModal()}
+      {rateLimitInfo && (
+        <AiQuotaModal
+          rateLimitInfo={rateLimitInfo}
+          selectedModel={selectedModel}
+          onSelectModel={updateSelectedModel}
+          customApiKey={customApiKey}
+          onSaveCustomKey={updateCustomApiKey}
+          onRetry={(keyOverride, providerOverride) => {
+            clearRateLimit();
+            handleRegenerate(keyOverride, providerOverride);
+          }}
+          onClose={clearRateLimit}
+        />
+      )}
       
       <div 
         className="modal-box new-task-modal-box animate-slide-up" 
@@ -1009,7 +1090,11 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
             <div>
               <button
                 type="button"
-                onClick={() => setIsRegenOpen(true)}
+                onClick={() => {
+                  if (regenSuccessTimerRef.current) clearTimeout(regenSuccessTimerRef.current);
+                  setRegenSuccess(false);
+                  setIsRegenOpen(true);
+                }}
                 className="btn btn-ghost"
                 style={{ 
                   fontSize: 12, 
@@ -1049,20 +1134,6 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
         </div>
 
         <div ref={contentScrollRef} className="modal-body-content" style={{ padding: '16px 24px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
-          {rateLimitInfo && (
-            <AiQuotaModal
-              rateLimitInfo={rateLimitInfo}
-              selectedModel={selectedModel}
-              onSelectModel={updateSelectedModel}
-              customApiKey={customApiKey}
-              onSaveCustomKey={updateCustomApiKey}
-              onRetry={(keyOverride, providerOverride) => {
-                clearRateLimit();
-                handleRegenerate(keyOverride, providerOverride);
-              }}
-              onClose={clearRateLimit}
-            />
-          )}
 
           {aiError && (
             <div role="alert" style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--high-bg)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--high)' }}>
