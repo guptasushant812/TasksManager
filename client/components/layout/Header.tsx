@@ -2,7 +2,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { TaskFilters, WorkStatus } from '@/types/task';
 import NewTaskModal from '@/components/tasks/NewTaskModal';
-import ShareModal from '@/components/tasks/ShareModal';
 import { 
   Bell, 
   Plus, 
@@ -32,6 +31,7 @@ interface NotificationPreferences {
   escalationAlerts: boolean;
   soundAlerts: boolean;
   dailyDigest: boolean;
+  desktopAlerts: boolean;
 }
 
 const DEFAULT_NOTIF_PREFS: NotificationPreferences = {
@@ -39,23 +39,26 @@ const DEFAULT_NOTIF_PREFS: NotificationPreferences = {
   escalationAlerts: true,
   soundAlerts: false,
   dailyDigest: true,
+  desktopAlerts: false,
 };
 
 export default function Header({ filters, onTaskCreated }: HeaderProps) {
   const router = useRouter();
   const [showModal, setShowModal] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifPreferences, setNotifPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIF_PREFS);
 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+  const prevAlertsCountRef = useRef<number | null>(null);
 
   const taskContext = useTaskContext();
   const summary = taskContext?.summary;
   const overdueCount = summary?.overdueFollowUps || 0;
   const escalatedCount = summary?.escalatedTasks || 0;
+  const overdueItems = summary?.overdueItems || [];
+  const escalatedItems = summary?.escalatedItems || [];
 
   // Sync notification preferences from settings
   useEffect(() => {
@@ -123,6 +126,43 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
     }
   };
 
+  // Use device notification tone when permitted, otherwise fall back to Web Audio chime
+  useEffect(() => {
+    if (prevAlertsCountRef.current === null) {
+      prevAlertsCountRef.current = activeAlertsCount;
+      return;
+    }
+
+    if (activeAlertsCount > prevAlertsCountRef.current) {
+      const canUseDeviceNotification =
+        notifPreferences.desktopAlerts &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted';
+
+      let sentDeviceNotification = false;
+
+      if (canUseDeviceNotification) {
+        const parts: string[] = [];
+        if (showOverdue) parts.push(`${overdueCount} overdue follow-up${overdueCount > 1 ? 's' : ''}`);
+        if (showEscalated) parts.push(`${escalatedCount} escalated task${escalatedCount > 1 ? 's' : ''}`);
+        if (parts.length > 0) {
+          try {
+            new Notification('TasksManager Alert', {
+              body: `Attention needed: ${parts.join(' and ')}.`,
+            });
+            sentDeviceNotification = true;
+          } catch {}
+        }
+      }
+
+      if (!sentDeviceNotification) {
+        playChime('alert');
+      }
+    }
+    prevAlertsCountRef.current = activeAlertsCount;
+  }, [activeAlertsCount, notifPreferences.desktopAlerts, showOverdue, showEscalated, overdueCount, escalatedCount, playChime]);
+
   const handleStatusFilter = (_status?: WorkStatus) => {
     setNotifOpen(false);
   };
@@ -163,9 +203,9 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
             <button
               type="button"
               className="header-btn header-btn-share"
-              onClick={() => setShowShareModal(true)}
-              title="Share Public Link"
-              aria-label="Share"
+              onClick={() => router.push('/sharing')}
+              title="Share & Access Management"
+              aria-label="Share & Access Management"
             >
               <Share2 className="header-share-icon" style={{ width: 15, height: 15, strokeWidth: 2.5, flexShrink: 0 }} />
               <span className="header-share-text">Share</span>
@@ -243,41 +283,99 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
 
                   <div className="header-notif-list">
                     {showOverdue && (
-                      <Link
-                        href="/follow-ups"
-                        onClick={() => setNotifOpen(false)}
-                        className="header-notif-item is-overdue"
-                      >
-                        <Clock className="header-notif-item-icon text-high" />
-                        <div className="header-notif-item-content">
-                          <div className="header-notif-item-title text-high">
-                            {overdueCount} Overdue Follow-Up{overdueCount > 1 ? 's' : ''}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <Link
+                          href="/follow-ups?overdueOnly=true"
+                          onClick={() => setNotifOpen(false)}
+                          className="header-notif-item is-overdue"
+                        >
+                          <Clock className="header-notif-item-icon text-high" />
+                          <div className="header-notif-item-content">
+                            <div className="header-notif-item-title text-high">
+                              {overdueCount} Overdue Follow-Up{overdueCount > 1 ? 's' : ''}
+                            </div>
+                            <div className="header-notif-item-desc">
+                              Scheduled dates passed without resolution. Click to filter.
+                            </div>
                           </div>
-                          <div className="header-notif-item-desc">
-                            Scheduled follow-up dates passed without resolution.
-                          </div>
-                        </div>
-                        <ArrowRight className="header-notif-item-arrow text-high" />
-                      </Link>
+                          <ArrowRight className="header-notif-item-arrow text-high" />
+                        </Link>
+                        {overdueItems.slice(0, 3).map((item) => (
+                          <Link
+                            key={item._id}
+                            href={`/follow-ups?overdueOnly=true&search=${encodeURIComponent(item.taskId)}`}
+                            onClick={() => setNotifOpen(false)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '5px 10px',
+                              marginInlineStart: 10,
+                              borderRadius: 6,
+                              background: 'var(--bg-elevated)',
+                              border: '1px solid var(--border-subtle)',
+                              fontSize: 11,
+                              color: 'var(--text-primary)',
+                              textDecoration: 'none',
+                            }}
+                          >
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <strong style={{ color: 'var(--high)' }}>{item.taskId}</strong> · {item.title}
+                            </span>
+                            <ArrowRight size={11} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+                          </Link>
+                        ))}
+                      </div>
                     )}
 
                     {showEscalated && (
-                      <Link
-                        href="/tasks"
-                        onClick={() => setNotifOpen(false)}
-                        className="header-notif-item is-escalated"
-                      >
-                        <AlertTriangle className="header-notif-item-icon text-medium" />
-                        <div className="header-notif-item-content">
-                          <div className="header-notif-item-title text-medium">
-                            {escalatedCount} Escalated Task{escalatedCount > 1 ? 's' : ''}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <Link
+                          href="/tasks?escalatedOnly=true"
+                          onClick={() => setNotifOpen(false)}
+                          className="header-notif-item is-escalated"
+                        >
+                          <AlertTriangle className="header-notif-item-icon text-medium" />
+                          <div className="header-notif-item-content">
+                            <div className="header-notif-item-title text-medium">
+                              {escalatedCount} Escalated Task{escalatedCount > 1 ? 's' : ''}
+                            </div>
+                            <div className="header-notif-item-desc">
+                              Tasks reached or exceeded escalation threshold. Click to filter.
+                            </div>
                           </div>
-                          <div className="header-notif-item-desc">
-                            Tasks reached or exceeded escalation limits.
-                          </div>
-                        </div>
-                        <ArrowRight className="header-notif-item-arrow text-medium" />
-                      </Link>
+                          <ArrowRight className="header-notif-item-arrow text-medium" />
+                        </Link>
+                        {escalatedItems.slice(0, 3).map((item) => (
+                          <Link
+                            key={item._id}
+                            href={`/tasks?escalatedOnly=true&search=${encodeURIComponent(item.taskId)}`}
+                            onClick={() => setNotifOpen(false)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '5px 10px',
+                              marginInlineStart: 10,
+                              borderRadius: 6,
+                              background: 'var(--bg-elevated)',
+                              border: '1px solid var(--border-subtle)',
+                              fontSize: 11,
+                              color: 'var(--text-primary)',
+                              textDecoration: 'none',
+                            }}
+                          >
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              <strong style={{ color: 'var(--medium)' }}>{item.taskId}</strong> · {item.title}
+                            </span>
+                            <span style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
+                              {item.followUpCount} FUs
+                            </span>
+                          </Link>
+                        ))}
+                      </div>
                     )}
 
                     {notifPreferences.dailyDigest && (
@@ -509,10 +607,6 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
         </div>
       </div>
     </header>
-
-      {showShareModal && (
-        <ShareModal onClose={() => setShowShareModal(false)} />
-      )}
 
       {showModal && (
         <NewTaskModal

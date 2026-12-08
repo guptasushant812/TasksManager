@@ -214,8 +214,10 @@ export default function SettingsPage() {
     escalationAlerts: true,
     soundAlerts: false,
     dailyDigest: true,
+    desktopAlerts: false,
   });
   const [notifSaved, setNotifSaved] = useState(false);
+  const [desktopNotifBlocked, setDesktopNotifBlocked] = useState(false);
 
   useEffect(() => {
     try {
@@ -236,7 +238,10 @@ export default function SettingsPage() {
     try {
       const savedNotifs = localStorage.getItem('notificationPreferences');
       if (savedNotifs) {
-        setNotifPreferences(JSON.parse(savedNotifs));
+        setNotifPreferences(prev => ({ ...prev, ...JSON.parse(savedNotifs) }));
+      }
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'denied') {
+        setDesktopNotifBlocked(true);
       }
     } catch {}
   }, []);
@@ -269,8 +274,28 @@ export default function SettingsPage() {
     setPendingTheme(null);
   };
 
-  const handleToggleNotif = (key: keyof typeof notifPreferences) => {
-    const updated = { ...notifPreferences, [key]: !notifPreferences[key] };
+  const handleToggleNotif = async (key: keyof typeof notifPreferences) => {
+    const nextVal = !notifPreferences[key];
+
+    if (key === 'desktopAlerts' && nextVal && typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            setDesktopNotifBlocked(perm === 'denied');
+            return;
+          }
+        } catch {
+          return;
+        }
+      } else if (Notification.permission === 'denied') {
+        setDesktopNotifBlocked(true);
+        return;
+      }
+      setDesktopNotifBlocked(false);
+    }
+
+    const updated = { ...notifPreferences, [key]: nextVal };
     setNotifPreferences(updated);
     setNotifSaved(true);
     setTimeout(() => setNotifSaved(false), 2500);
@@ -1096,6 +1121,54 @@ export default function SettingsPage() {
                           position: 'absolute',
                           top: 2,
                           left: notifPreferences.soundAlerts ? 22 : 2,
+                          transition: 'left 0.2s var(--ease-smooth)',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.25)'
+                        }} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ height: 1, background: 'var(--border-subtle)' }} />
+
+                  {/* Desktop Browser Notifications */}
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <div className="settings-row-title">Desktop Browser Notifications</div>
+                      <p className="settings-row-desc">
+                        Send a system alert using your device&apos;s notification tone when new overdue or escalated items appear (falls back to the built-in chime if disabled).
+                        {desktopNotifBlocked && (
+                          <span style={{ display: 'block', color: 'var(--high)', marginTop: 4, fontSize: 12 }}>
+                            Browser notifications are blocked for this site. Please allow notifications in your browser settings.
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="settings-row-action">
+                      <button
+                        onClick={() => handleToggleNotif('desktopAlerts')}
+                        role="switch"
+                        aria-checked={notifPreferences.desktopAlerts}
+                        type="button"
+                        style={{
+                          width: 44,
+                          height: 24,
+                          borderRadius: 24,
+                          flexShrink: 0,
+                          background: notifPreferences.desktopAlerts ? 'var(--accent)' : 'var(--bg-elevated)',
+                          border: `1px solid ${notifPreferences.desktopAlerts ? 'var(--accent)' : 'var(--border)'}`,
+                          position: 'relative',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s',
+                        }}
+                      >
+                        <div style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: '50%',
+                          background: '#fff',
+                          position: 'absolute',
+                          top: 2,
+                          left: notifPreferences.desktopAlerts ? 22 : 2,
                           transition: 'left 0.2s var(--ease-smooth)',
                           boxShadow: '0 1px 3px rgba(0,0,0,0.25)'
                         }} />

@@ -1,12 +1,14 @@
 'use client';
-import { useState, useCallback, useEffect } from 'react';
+import { Suspense, useState, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import FollowUpWorkspace from '@/components/follow-ups/FollowUpWorkspace';
 import TaskScopeNav from '@/components/tasks/TaskScopeNav';
 import { useTaskContext } from '@/context/TaskContext';
 import { TaskFilters, WorkStatus } from '@/types/task';
 
-export default function FollowUpsPage() {
+function FollowUpsPageContent() {
+  const searchParams = useSearchParams();
   const { handleTaskCreated, refreshKey, availableYears } = useTaskContext();
 
   const today = new Date();
@@ -20,14 +22,19 @@ export default function FollowUpsPage() {
     order: 'desc',
   });
 
-  // Synchronize incoming query parameters when navigated from dashboard buttons
+  const searchString = searchParams.toString();
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (!params.toString()) return;
+    if (!searchString) return;
+    const params = new URLSearchParams(searchString);
 
     setLocalFilters((prev) => {
-      const updated: TaskFilters = { ...prev, page: 1, hasFollowUps: 'true' };
+      const isOverdueOnly = params.get('overdueOnly') === 'true';
+      const updated: TaskFilters = {
+        ...prev,
+        page: 1,
+        hasFollowUps: isOverdueOnly ? undefined : 'true',
+      };
 
       if (params.get('allTime') === 'true') {
         updated.year = '';
@@ -58,7 +65,7 @@ export default function FollowUpsPage() {
 
       return updated;
     });
-  }, []);
+  }, [searchString]);
 
   const handleFiltersChange = useCallback((partial: Partial<TaskFilters>) => {
     setLocalFilters((prev) => ({ ...prev, ...partial }));
@@ -98,5 +105,13 @@ export default function FollowUpsPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function FollowUpsPage() {
+  return (
+    <Suspense fallback={null}>
+      <FollowUpsPageContent />
+    </Suspense>
   );
 }
