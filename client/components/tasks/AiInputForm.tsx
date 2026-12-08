@@ -27,7 +27,7 @@ interface AiInputFormProps {
   onProcessingChange?: (isProcessing: boolean) => void;
 }
 
-type Step = 'input' | 'preview';
+type Step = 'input' | 'preview' | 'success';
 
 export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onProcessingChange }: AiInputFormProps) {
   const [step, setStep] = useState<Step>('input');
@@ -35,6 +35,9 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
   const [drafts, setDrafts] = useState<TaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [saveProgress, setSaveProgress] = useState<{ current: number; total: number } | null>(null);
+  const [createdTasks, setCreatedTasks] = useState<Array<{ taskId: string; title: string }>>([]);
+  const hasCompletedRef = useRef(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [showConfirmGenerate, setShowConfirmGenerate] = useState(false);
@@ -82,6 +85,17 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       onProcessingChange?.(false);
     };
   }, [isProcessing, onProcessingChange]);
+
+  useEffect(() => {
+    if (step !== 'success') return;
+    const timer = setTimeout(() => {
+      if (!hasCompletedRef.current) {
+        hasCompletedRef.current = true;
+        onSaved();
+      }
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [step, onSaved]);
 
   // Restore draft exclusively from MongoDB on mount
   useEffect(() => {
@@ -143,7 +157,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
 
   // Debounce sync draft changes directly to MongoDB
   useEffect(() => {
-    if (!isHydrated || isRestoring || isDeletingRef.current) return;
+    if (!isHydrated || isRestoring || isDeletingRef.current || step === 'success') return;
 
     const hasData = Boolean(rawText.trim() || drafts.length > 0);
 
@@ -342,19 +356,24 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
 
     setValidationSummary(null);
     setSaving(true);
+    setSaveProgress({ current: 0, total: drafts.length });
     isDeletingRef.current = true;
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+
+    const savedList: Array<{ taskId: string; title: string }> = [];
     try {
-      for (const d of drafts) {
+      for (let i = 0; i < drafts.length; i++) {
+        const d = drafts[i];
+        setSaveProgress({ current: i + 1, total: drafts.length });
         const status = (d.workStatus || 'Pending') as WorkStatus;
         const ipReason = d.inProgressReason || (status === 'InProgress' ? d.reason : '');
         const pReason = d.pendingReason || (status === 'Pending' ? d.reason : '');
         const cRemarks = d.completedRemarks || (status === 'Completed' ? d.remarks : '');
 
-        await createTask({
+        const created = await createTask({
           ...d,
           givenBy: normalizeGivenBy(d.givenBy),
           priority: (d.priority || 'Medium') as Priority,
@@ -368,18 +387,30 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
           dueDate: d.dueDate ? new Date(d.dueDate).toISOString() : undefined,
           userId: null,
         });
+        savedList.push({ taskId: created.taskId, title: created.title });
       }
       lastSavedPayloadRef.current = '';
       setRawText('');
       setDrafts([]);
-      setStep('input');
-      await deleteAiDraftState();
-      onSaved();
+      setCreatedTasks(savedList);
+      hasCompletedRef.current = false;
+      setStep('success');
+      deleteAiDraftState().catch(() => {});
     } catch (err) {
       isDeletingRef.current = false;
-      setErrors({ submit: err instanceof Error ? err.message : 'Failed to save tasks' });
+      if (savedList.length > 0) {
+        setDrafts((prev) => prev.slice(savedList.length));
+        setErrors({
+          submit: `Saved ${savedList.length} task${savedList.length > 1 ? 's' : ''}, but couldn't save the remaining ${drafts.length - savedList.length}. Please try again.`,
+        });
+      } else {
+        setErrors({
+          submit: err instanceof Error ? err.message : 'Unable to save tasks right now. Please try again.',
+        });
+      }
     } finally {
       setSaving(false);
+      setSaveProgress(null);
     }
   }
 
@@ -855,6 +886,90 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     );
   }
 
+  if (step === 'success') {
+    const count = createdTasks.length;
+    return (
+      <div style={{ padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+        <div
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: '50%',
+            background: 'var(--completed-bg)',
+            color: 'var(--completed)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            border: '1px solid rgba(34, 197, 94, 0.25)',
+          }}
+        >
+          <CheckCircle2 style={{ width: 28, height: 28 }} />
+        </div>
+
+        <div>
+          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
+            {count === 1 ? 'Task Created Successfully' : `${count} Tasks Created Successfully`}
+          </h3>
+          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+            {count === 1
+              ? 'Your new task has been added to your workspace.'
+              : 'All generated tasks have been added to your workspace.'}
+          </p>
+        </div>
+
+        {createdTasks.length > 0 && (
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              maxHeight: 160,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              textAlign: 'left',
+            }}
+          >
+            {createdTasks.map((t) => (
+              <div
+                key={t.taskId}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12,
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Check style={{ width: 13, height: 13, color: 'var(--completed)', flexShrink: 0 }} />
+                <strong style={{ color: 'var(--accent)', flexShrink: 0 }}>{t.taskId}</strong>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            if (!hasCompletedRef.current) {
+              hasCompletedRef.current = true;
+              onSaved();
+            }
+          }}
+          style={{ marginTop: 4, minWidth: 120 }}
+        >
+          Done
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1, overflow: 'hidden' }}>
       {showDiscardConfirm && renderDiscardModal()}
@@ -1283,7 +1398,23 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-          {validationSummary ? (
+          {saving && saveProgress ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%', maxWidth: 280 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 600 }}>
+                Saving {saveProgress.current} of {saveProgress.total} task{saveProgress.total !== 1 ? 's' : ''}…
+              </span>
+              <div style={{ height: 4, borderRadius: 999, background: 'var(--bg-elevated)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${Math.round((saveProgress.current / saveProgress.total) * 100)}%`,
+                    background: 'var(--accent)',
+                    transition: 'width 0.2s ease',
+                  }}
+                />
+              </div>
+            </div>
+          ) : validationSummary ? (
             <span style={{ fontSize: 12, color: 'var(--high)', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
               <AlertTriangle style={{ width: 14, height: 14, flexShrink: 0 }} />
               {validationSummary}
@@ -1311,8 +1442,8 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
             onClick={handleSave} 
             disabled={saving || regeneratingIndex !== null}
           >
-            {saving ? (
-              <><div className="animate-spin" style={{ width: 14, height: 14, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%' }} /> Saving {drafts.length} Tasks…</>
+            {saving && saveProgress ? (
+              <><div className="animate-spin" style={{ width: 14, height: 14, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%' }} /> Saving {saveProgress.current}/{saveProgress.total}…</>
             ) : (
               <><Save style={{ width: 14, height: 14 }} /> Save {drafts.length} Task{drafts.length !== 1 ? 's' : ''}</>
             )}
