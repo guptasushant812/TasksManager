@@ -88,21 +88,7 @@ function resolveGivenBy(givenBy: string, contactPerson: string, textContext: str
 }
 
 function sanitizeDraft(d: Record<string, any>, today: string): Record<string, string> {
-  const fields = [
-    'title',
-    'description',
-    'givenBy',
-    'contactPerson',
-    'priority',
-    'workStatus',
-    'reason',
-    'remarks',
-    'inProgressReason',
-    'pendingReason',
-    'completedRemarks',
-    'date',
-    'dueDate',
-  ];
+  const fields = ['title', 'description', 'givenBy', 'contactPerson', 'priority', 'workStatus', 'reason', 'remarks', 'date', 'dueDate'];
   for (const f of fields) {
     if (typeof d[f] !== 'string') {
       d[f] = d[f] != null ? String(d[f]) : '';
@@ -150,66 +136,6 @@ function cleanJsonOutput(raw: string): string {
 
 export function getAiProviders(_req: Request, res: Response) {
   res.json(getAvailableAiProviders());
-}
-
-// Reconcile regenerated fields onto the current task like React state diffing:
-// preserve untouched fields, sync status-specific reason/remark fields, and avoid accidental wipes.
-function reconcileRegeneratedTask(
-  prevTask: Record<string, any>,
-  parsedTask: Record<string, any>,
-  instruction: string,
-  today: string
-): Record<string, string> {
-  const merged: Record<string, any> = { ...prevTask };
-  const lowerInst = (instruction || '').toLowerCase();
-  const wantsClear = /\b(clear|remove|delete|empty)\b/i.test(lowerInst);
-
-  for (const [key, val] of Object.entries(parsedTask)) {
-    if (typeof val === 'string') {
-      const trimmed = val.trim();
-      if (trimmed || wantsClear || !prevTask[key]) {
-        merged[key] = trimmed;
-      }
-    } else if (val != null) {
-      merged[key] = val;
-    }
-  }
-
-  const sanitized = sanitizeDraft(merged, today);
-
-  // Sync status-specific reason/remark fields when AI returns generic `reason` or `remarks`
-  const targetsPending = /\bpending\b/i.test(lowerInst);
-  const targetsInProgress = /\b(in\s*progress|inprogress|progress)\b/i.test(lowerInst);
-  const targetsCompleted = /\b(completed|complete|done|remark|remarks)\b/i.test(lowerInst);
-
-  if (parsedTask.pendingReason && String(parsedTask.pendingReason).trim()) {
-    sanitized.pendingReason = String(parsedTask.pendingReason).trim();
-  } else if (parsedTask.reason && String(parsedTask.reason).trim() && (targetsPending || (!targetsInProgress && sanitized.workStatus === 'Pending'))) {
-    sanitized.pendingReason = String(parsedTask.reason).trim();
-  }
-
-  if (parsedTask.inProgressReason && String(parsedTask.inProgressReason).trim()) {
-    sanitized.inProgressReason = String(parsedTask.inProgressReason).trim();
-  } else if (parsedTask.reason && String(parsedTask.reason).trim() && (targetsInProgress || (!targetsPending && sanitized.workStatus === 'InProgress'))) {
-    sanitized.inProgressReason = String(parsedTask.reason).trim();
-  }
-
-  if (parsedTask.completedRemarks && String(parsedTask.completedRemarks).trim()) {
-    sanitized.completedRemarks = String(parsedTask.completedRemarks).trim();
-  } else if (parsedTask.remarks && String(parsedTask.remarks).trim() && (targetsCompleted || sanitized.workStatus === 'Completed')) {
-    sanitized.completedRemarks = String(parsedTask.remarks).trim();
-  }
-
-  // Keep legacy reason/remarks aligned with the active workStatus
-  if (sanitized.workStatus === 'Pending') {
-    sanitized.reason = sanitized.pendingReason || sanitized.reason;
-  } else if (sanitized.workStatus === 'InProgress') {
-    sanitized.reason = sanitized.inProgressReason || sanitized.reason;
-  } else if (sanitized.workStatus === 'Completed') {
-    sanitized.remarks = sanitized.completedRemarks || sanitized.remarks;
-  }
-
-  return sanitized;
 }
 
 export async function createAiDraft(req: Request, res: Response, next: NextFunction) {
@@ -326,36 +252,29 @@ export async function regenerateSingleAiDraft(req: Request, res: Response, next:
     }
 
     const REGEN_PROMPT = `You are an expert task extraction and refinement assistant for a professional daily timesheet task manager system.
-Your job is to refine a SINGLE work task using React-style reconciliation: identify what the user wants to add, change, or rewrite, apply those targeted updates first while preserving untouched fields, and then polish the updated content so the overall task reads in a clean, natural flow.
+Your job is to regenerate and improve a SINGLE work task based on the user's instructions or by making it clean, professional, and high quality.
 
 The user instruction or context may be in Marathi (मराठी), Marathi in English format (Roman Marathi), Hindi, Hinglish, or English.
-Always extract, refine, and translate everything into clean, simple, natural English.
-
-RECONCILIATION WORKFLOW (STRICT):
-1. Identify Target Fields (Diff):
-   - Determine which specific fields the user instruction asks to add to, rewrite, or modify:
-     * "title": short clear task title in English (max 8 words)
-     * "description": task details/sub-tasks using short direct sentences or '- ' bullets separated by '\\n' (never use a), b), c) and never repeat details)
-     * "pendingReason": Pending status reason/remarks (update this when user mentions pending remark, pending reason, blocker, or waiting)
-     * "inProgressReason": In-Progress status reason/notes (update this when user mentions in-progress reason/notes or active progress)
-     * "completedRemarks": Completed status remarks (update this when user mentions completed remarks, sign-off, or final outcome)
-     * "givenBy", "contactPerson", "priority" (High|Medium|Low), "workStatus" (InProgress|Pending|Completed), "date" (YYYY-MM-DD), "dueDate" (YYYY-MM-DD)
-2. Apply Targeted Changes First (Preserve Existing Content):
-   - If the user says "add point..." or "include..." for a field (such as pending remark, description, or remarks), KEEP the existing points in that field and cleanly merge/append the new point into that exact target field.
-   - If the user says "rewrite..." or "change...", rewrite/update only the targeted field(s).
-   - Keep all untargeted fields EXACTLY as they are in CURRENT TASK.
-3. Overall Flow Polish:
-   - Ensure the modified field(s) read smoothly and cohesively with the rest of the task, with no duplicate points.
-   - Keep "reason" synced with the active status reason ("pendingReason" or "inProgressReason") and "remarks" synced with "completedRemarks".
+Always extract, refine, and translate everything into clean, simple, natural English:
+- title: short clear task title in English (max 8 words)
+- description: complete, concise details following the Description Writing & Optimization Rules below. Use short direct sentences, or a '- ' bullet list separated by '\\n' for distinct sub-tasks or steps. Do NOT use a), b), c) for sub-tasks, and never repeat the same details in both a paragraph and bullets.
+- givenBy: MANDATORY person who assigned or requested it (e.g. 'Pankaj Shelar Sir', 'Sachin Chaubey Sir', 'HOD Sir', 'Lab Work', 'Department Work'). Never empty.
+- contactPerson: person to follow up with or contact regarding this task (if mentioned), else empty string
+- priority: High | Medium | Low
+- workStatus: InProgress | Pending | Completed
+- reason: why it is pending or delayed in simple English, empty if completed
+- remarks: what was accomplished (for Completed tasks) in simple English, empty if not completed
+- date: ISO date YYYY-MM-DD
+- dueDate: ISO date YYYY-MM-DD if mentioned
 
 ${DESCRIPTION_RULES}
 
 CURRENT TASK:
 ${JSON.stringify(task, null, 2)}
-${instruction && instruction.trim() ? `USER REFINEMENT INSTRUCTION: "${instruction.trim()}"` : ''}
+${instruction && instruction.trim() ? `USER REFINEMENT INSTRUCTION (treat as direct correction — replace any conflicting details, verbs, names, or status in CURRENT TASK): "${instruction.trim()}"` : ''}
 ${context && context.trim() ? `ORIGINAL RAW CONTEXT: "${context.trim()}"` : ''}
 
-Return ONLY a single valid JSON object representing the reconciled task (no array, no markdown, no explanation):
+Return ONLY a single valid JSON object representing the improved task (no array, no markdown, no explanation):
 {
   "title": "string",
   "description": "string",
@@ -363,9 +282,6 @@ Return ONLY a single valid JSON object representing the reconciled task (no arra
   "contactPerson": "string",
   "priority": "High | Medium | Low",
   "workStatus": "InProgress | Pending | Completed",
-  "inProgressReason": "string",
-  "pendingReason": "string",
-  "completedRemarks": "string",
   "reason": "string",
   "remarks": "string",
   "date": "string",
@@ -415,7 +331,7 @@ Return ONLY a single valid JSON object representing the reconciled task (no arra
     }
 
     const today = new Date().toISOString().split('T')[0];
-    const cleaned = reconcileRegeneratedTask(task, parsedTask, instruction || '', today);
+    const cleaned = sanitizeDraft({ ...task, ...parsedTask }, today);
 
     res.json({ 
       task: cleaned,
