@@ -141,17 +141,6 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
   }, [isProcessing, onProcessingChange]);
 
   useEffect(() => {
-    if (!saveSucceeded) return;
-    const timer = setTimeout(() => {
-      if (!hasCompletedRef.current) {
-        hasCompletedRef.current = true;
-        onSaved();
-      }
-    }, 1600);
-    return () => clearTimeout(timer);
-  }, [saveSucceeded, onSaved]);
-
-  useEffect(() => {
     let isMounted = true;
     setIsRestoring(true);
 

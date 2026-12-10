@@ -353,11 +353,6 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       }));
       setErrors({});
       setRegenSuccess(true);
-      if (regenSuccessTimerRef.current) clearTimeout(regenSuccessTimerRef.current);
-      regenSuccessTimerRef.current = setTimeout(() => {
-        setIsRegenOpen(false);
-        setRegenSuccess(false);
-      }, 1300);
 
       setAiNotice('AI suggestions applied');
       showSuccessToast('AI suggestions applied to your task');

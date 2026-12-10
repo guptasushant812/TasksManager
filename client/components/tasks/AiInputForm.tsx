@@ -87,17 +87,6 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     };
   }, [isProcessing, onProcessingChange]);
 
-  useEffect(() => {
-    if (step !== 'success') return;
-    const timer = setTimeout(() => {
-      if (!hasCompletedRef.current) {
-        hasCompletedRef.current = true;
-        onSaved();
-      }
-    }, 1800);
-    return () => clearTimeout(timer);
-  }, [step, onSaved]);
-
   // Restore draft exclusively from MongoDB on mount
   useEffect(() => {
     try {
