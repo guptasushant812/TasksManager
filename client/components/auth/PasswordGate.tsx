@@ -352,6 +352,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     isResume: boolean = false
   ) => {
     setIsUnlocking(true);
+    setError(false);
 
     unlockSession(passwordUpdatedAt, sessionToken, isResume);
 
@@ -363,12 +364,6 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       clearTimeout(maxDurationTimerRef.current);
       maxDurationTimerRef.current = null;
     }
-
-    setIsLocked(false);
-    setIsTimedOut(false);
-    setIsUnlocking(false);
-    setError(false);
-    setPassword('');
 
     const status = getSessionStatus(false);
     scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
@@ -384,6 +379,13 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         }
       }
     }
+
+    setTimeout(() => {
+      setIsLocked(false);
+      setIsTimedOut(false);
+      setIsUnlocking(false);
+      setPassword('');
+    }, 220);
   };
 
   useEffect(() => {
@@ -495,7 +497,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
             padding: 24,
             opacity: isUnlocking ? 0 : 1,
             transform: isUnlocking ? 'scale(0.98)' : 'scale(1)',
-            transition: 'opacity 0.16s ease-out, transform 0.16s ease-out',
+            transition: 'opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
+            pointerEvents: isUnlocking ? 'none' : 'auto',
             userSelect: 'none',
             WebkitUserSelect: 'none',
           }}
@@ -697,7 +700,8 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
             padding: 24,
             opacity: isUnlocking ? 0 : 1,
             transform: isUnlocking ? 'scale(0.98)' : 'scale(1)',
-            transition: 'opacity 0.16s ease-out, transform 0.16s ease-out',
+            transition: 'opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
+            pointerEvents: isUnlocking ? 'none' : 'auto',
             userSelect: 'none',
             WebkitUserSelect: 'none',
           }}

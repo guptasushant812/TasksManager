@@ -38,7 +38,7 @@ let cachedPasswordUpdatedAt: Date | null = null;
 let lastPasswordCacheTime = 0;
 let inFlightPasswordFetch: Promise<{ hash: string | null; updatedAt: Date | null }> | null = null;
 
-const PASSWORD_CACHE_TTL_MS = 5 * 60 * 1000;
+const PASSWORD_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export async function getCachedPasswordInfo(): Promise<{ hash: string | null; updatedAt: Date | null }> {
   const now = Date.now();
