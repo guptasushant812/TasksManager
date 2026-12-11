@@ -44,6 +44,8 @@ export default function DashboardPage() {
             availableYears={availableYears}
             onRefresh={handleTaskCreated}
             isRefreshing={summaryLoading}
+            totalTasks={summary.total}
+            totalTasksLoading={summaryLoading}
           />
         </section>
 

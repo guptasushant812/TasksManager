@@ -8,6 +8,8 @@ interface DashboardScopeBarProps {
   availableYears: number[];
   onRefresh?: () => void | Promise<void>;
   isRefreshing?: boolean;
+  totalTasks?: number;
+  totalTasksLoading?: boolean;
 }
 
 export default function DashboardScopeBar({
@@ -16,6 +18,8 @@ export default function DashboardScopeBar({
   availableYears,
   onRefresh,
   isRefreshing,
+  totalTasks,
+  totalTasksLoading,
 }: DashboardScopeBarProps) {
   return (
     <TaskScopeNav
@@ -25,6 +29,8 @@ export default function DashboardScopeBar({
       entityName="tasks"
       onRefresh={onRefresh}
       isRefreshing={isRefreshing}
+      totalTasks={totalTasks}
+      totalTasksLoading={totalTasksLoading}
     />
   );
 }

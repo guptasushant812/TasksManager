@@ -150,6 +150,8 @@ interface TaskScopeNavProps {
   entityName?: string;
   onRefresh?: () => void | Promise<void>;
   isRefreshing?: boolean;
+  totalTasks?: number;
+  totalTasksLoading?: boolean;
 }
 
 export default function TaskScopeNav({
@@ -159,6 +161,8 @@ export default function TaskScopeNav({
   entityName = 'tasks',
   onRefresh,
   isRefreshing = false,
+  totalTasks,
+  totalTasksLoading = false,
 }: TaskScopeNavProps) {
   const [internalRefreshing, setInternalRefreshing] = useState(false);
 
@@ -370,6 +374,19 @@ export default function TaskScopeNav({
       label: String(y),
     }));
 
+  const renderTotalTasks = () => {
+    if (totalTasks === undefined) return null;
+    return (
+      <span
+        data-testid="scope-total-tasks"
+        className={`scope-total-tasks${totalTasksLoading ? ' is-loading' : ''}`}
+      >
+        <span className="scope-total-label">Total Tasks:</span>
+        <span className="scope-total-value">{totalTasks}</span>
+      </span>
+    );
+  };
+
   return (
     <div className="task-scope-nav-container" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="dashboard-scope-container">
@@ -510,7 +527,9 @@ export default function TaskScopeNav({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12 }}>
+            {renderTotalTasks()}
+            {totalTasks !== undefined && <span className="scope-active-divider" aria-hidden="true" />}
             <button
               type="button"
               onClick={handleSelectThisMonth}
@@ -540,55 +559,36 @@ export default function TaskScopeNav({
 
       {!isToday && filters.month && (
         <div className="card animate-slide-down scope-weeks-card" style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '8px 16px',
-            background: 'var(--bg-hover)',
-            borderBottom: '1px solid var(--border-subtle)',
-            fontSize: 12,
-            color: 'var(--text-secondary)',
-            flexWrap: 'wrap',
-            gap: 8,
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Active Range:</span>
-              <span style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--bg-surface)', border: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-primary)' }}>
+          <div className="scope-active-bar">
+            <div className="scope-active-bar-left">
+              <span className="scope-active-label">Active Range:</span>
+              <span className="scope-active-value">
                 {SHORT_MONTHS[parseInt(filters.month, 10) - 1]} {filters.year}
               </span>
               {selectedWeek && (
-                <span style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--bg-surface)', border: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Week {selectedWeek.index} ({formatWeekRange(selectedWeek.start, selectedWeek.end)})
+                <span className="scope-active-sub">
+                  · Week {selectedWeek.index} ({formatWeekRange(selectedWeek.start, selectedWeek.end)})
                 </span>
               )}
               {filters.day && (
-                <span style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--accent-subtle)', border: '1px solid var(--accent)', fontWeight: 700, color: 'var(--accent)' }}>
-                  Day: {filters.day}
+                <span className="scope-active-sub scope-active-day">
+                  · Day: {filters.day}
                 </span>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleClearTimeFilters}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-muted)',
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: 'pointer',
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-                padding: '2px 6px',
-                transition: 'color 0.1s',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--high)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-muted)'; }}
-            >
-              Clear Time Filters ✕
-            </button>
+            <div className="scope-active-bar-right">
+              {renderTotalTasks()}
+              {totalTasks !== undefined && <span className="scope-active-divider" aria-hidden="true" />}
+              <button
+                type="button"
+                onClick={handleClearTimeFilters}
+                className="scope-clear-btn"
+              >
+                <span>Clear Time Filters</span>
+                <span className="scope-clear-btn-icon" aria-hidden="true">✕</span>
+              </button>
+            </div>
           </div>
 
           <div className="scope-weeks-header">
@@ -642,6 +642,23 @@ export default function TaskScopeNav({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {!isToday && !filters.month && totalTasks !== undefined && (
+        <div className="card animate-slide-down scope-weeks-card" style={{ display: 'flex', flexDirection: 'column' }}>
+          <div className="scope-active-bar scope-active-bar--standalone">
+            <div className="scope-active-bar-left">
+              <span className="scope-active-label">Active Range:</span>
+              <span className="scope-active-value">
+                {filters.year || 'All Time'}
+              </span>
+            </div>
+
+            <div className="scope-active-bar-right">
+              {renderTotalTasks()}
+            </div>
+          </div>
         </div>
       )}
 
