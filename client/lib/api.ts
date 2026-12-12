@@ -15,6 +15,14 @@ function resolveBaseUrl(): string {
 
 const BASE_URL = resolveBaseUrl();
 
+let warmUpStarted = false;
+
+export function warmUpBackend(): void {
+  if (typeof window === 'undefined' || warmUpStarted) return;
+  warmUpStarted = true;
+  fetch(`${BASE_URL}/api/health`).catch(() => {});
+}
+
 export type ApiErrorKind = 'network' | 'auth' | 'server' | 'client';
 
 export class ApiError extends Error {

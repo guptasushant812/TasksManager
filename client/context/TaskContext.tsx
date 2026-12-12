@@ -3,7 +3,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useMemo, R
 import { TaskFilters, WorkStatus, Summary } from '@/types/task';
 import { useSummary } from '@/hooks/useSummary';
 import { getYearRange } from '@/lib/dates';
-import { BASE_URL } from '@/lib/api';
+import { warmUpBackend } from '@/lib/api';
 import { subscribeToSessionEvents, isSessionActive } from '@/lib/sessionManager';
 
 interface TaskContextValue {
@@ -54,7 +54,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
 
   const [refreshKey, setRefreshKey] = useState(0);
   const { summary, loading: summaryLoading, fetchSummary } = useSummary();
-  const availableYears = getYearRange(START_YEAR);
+  const availableYears = useMemo(() => getYearRange(START_YEAR), []);
 
   // Time-scope query params for dashboard metrics (excludes status/text search to keep cards intact)
   const summaryFilters: TaskFilters = useMemo(() => ({
@@ -76,8 +76,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
-    // Initial silent warm-up ping to wake up backend if asleep on Render free tier
-    fetch(`${BASE_URL}/api/health`).catch(() => {});
+    warmUpBackend();
   }, []);
 
   useEffect(() => {
@@ -140,25 +139,39 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     fetchSummary(summaryFilters);
   }, [fetchSummary, summaryFilters]);
 
+  const contextValue = useMemo<TaskContextValue>(() => ({
+    filters: dashboardFilters,
+    setFilters: setDashboardFilters,
+    handleFiltersChange: handleDashboardFiltersChange,
+    dashboardFilters,
+    setDashboardFilters,
+    handleDashboardFiltersChange,
+    taskFilters,
+    setTaskFilters,
+    handleTaskFiltersChange,
+    summary,
+    summaryLoading,
+    refreshKey,
+    handleTaskCreated,
+    availableYears,
+    handleStatusClick,
+    handleSecondaryFilterClick,
+  }), [
+    dashboardFilters,
+    handleDashboardFiltersChange,
+    taskFilters,
+    handleTaskFiltersChange,
+    summary,
+    summaryLoading,
+    refreshKey,
+    handleTaskCreated,
+    availableYears,
+    handleStatusClick,
+    handleSecondaryFilterClick,
+  ]);
+
   return (
-    <TaskContext.Provider value={{
-      filters: dashboardFilters,
-      setFilters: setDashboardFilters,
-      handleFiltersChange: handleDashboardFiltersChange,
-      dashboardFilters,
-      setDashboardFilters,
-      handleDashboardFiltersChange,
-      taskFilters,
-      setTaskFilters,
-      handleTaskFiltersChange,
-      summary,
-      summaryLoading,
-      refreshKey,
-      handleTaskCreated,
-      availableYears,
-      handleStatusClick,
-      handleSecondaryFilterClick,
-    }}>
+    <TaskContext.Provider value={contextValue}>
       {children}
     </TaskContext.Provider>
   );

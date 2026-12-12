@@ -704,11 +704,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const tableLimit = isDashboard ? 5 : (filters.limit || 20);
   const displayedTasks = isDashboard ? tasks.slice(0, 5) : tasks;
   const prevFiltersRef = useRef(filters);
+  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
     const filtersChanged = prevFiltersRef.current !== filters;
     prevFiltersRef.current = filters;
-    const isSilent = !filtersChanged && tasks.length > 0;
+    const isSilent = !filtersChanged && hasLoadedRef.current;
+    hasLoadedRef.current = true;
 
     fetchTasks({ ...filters, limit: tableLimit }, isSilent);
     const interval = setInterval(() => {
@@ -716,7 +718,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       fetchTasks({ ...filters, limit: tableLimit }, true);
     }, 5000);
     return () => clearInterval(interval);
-  }, [filters, refreshKey, fetchTasks, tableLimit, tasks.length]);
+  }, [filters, refreshKey, fetchTasks, tableLimit]);
 
   useEffect(() => {
     return () => {
@@ -759,9 +761,12 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
     setEditTask(null);
   }, []);
 
-  const toggleSelect = (id: string) => {
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+
+  const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
-  };
+  }, []);
 
   const toggleSelectAll = () => {
     if (selectedIds.length === tasks.length) {
@@ -771,14 +776,14 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
     }
   };
 
-  const handleDelete = (id: string) => {
-    const target = tasks.find((t) => t._id === id);
+  const handleDelete = useCallback((id: string) => {
+    const target = tasksRef.current.find((t) => t._id === id);
     if (target) {
       setTaskToDelete(target);
     } else {
       setTaskToDelete({ _id: id, taskId: id, title: 'Selected task' } as Task);
     }
-  };
+  }, []);
 
   const executeSingleDelete = async () => {
     if (!taskToDelete || isDeleting) return;

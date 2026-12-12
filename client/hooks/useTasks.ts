@@ -1,5 +1,5 @@
 'use client';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Task, TaskFilters, TasksResponse } from '@/types/task';
 import { apiFetch, ApiError, ApiErrorKind, buildQueryString } from '@/lib/api';
 
@@ -9,6 +9,7 @@ export function useTasks() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
+  const lastPayloadRef = useRef('');
 
   const fetchTasks = useCallback(async (filters: TaskFilters = {}, silent = false) => {
     if (!silent) {
@@ -19,8 +20,12 @@ export function useTasks() {
     try {
       const qs = buildQueryString(filters as Record<string, string | number | undefined | null>);
       const res = await apiFetch<TasksResponse>(`/api/tasks${qs}`, { silent });
-      setTasks(res.data);
-      setPagination(res.pagination);
+      const serialized = JSON.stringify(res);
+      if (serialized !== lastPayloadRef.current) {
+        lastPayloadRef.current = serialized;
+        setTasks(res.data);
+        setPagination(res.pagination);
+      }
       setError(null);
       setErrorKind(null);
     } catch (err) {

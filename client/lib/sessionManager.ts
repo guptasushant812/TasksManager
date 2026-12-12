@@ -254,6 +254,12 @@ export function persistActivityTimestamps(now: number = Date.now()): void {
 
 export function lockSession(reason: 'timeout' | 'manual' | 'max_duration', returnUrl?: string): void {
   if (typeof window === 'undefined') return;
+  const alreadyLocked = localStorage.getItem(STORAGE_KEYS.APP_LOCKED) === 'true';
+  const currentReason = localStorage.getItem(STORAGE_KEYS.LOCK_REASON);
+  if (alreadyLocked && (currentReason === reason || (reason === 'timeout' && currentReason === 'max_duration'))) {
+    return;
+  }
+
   const token = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
 
   try {
@@ -284,9 +290,11 @@ export function lockSession(reason: 'timeout' | 'manual' | 'max_duration', retur
         : 'Manual Logout';
 
     const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
-    const apiBase = rawApiUrl && (rawApiUrl.startsWith('http://') || rawApiUrl.startsWith('https://'))
-      ? rawApiUrl.replace(/\/+$/, '').replace(/\/api$/, '')
-      : '';
+    const isLocalApi = Boolean(rawApiUrl && (rawApiUrl.includes('localhost') || rawApiUrl.includes('127.0.0.1')));
+    const apiBase =
+      rawApiUrl && !isLocalApi && (rawApiUrl.startsWith('http://') || rawApiUrl.startsWith('https://'))
+        ? rawApiUrl.replace(/\/+$/, '').replace(/\/api$/, '')
+        : '';
     const fullEndpoint = `${apiBase}${endpoint}`;
 
     if (navigator.sendBeacon) {

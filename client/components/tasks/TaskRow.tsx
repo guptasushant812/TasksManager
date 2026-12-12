@@ -1,4 +1,5 @@
 'use client';
+import { memo } from 'react';
 import { Task, Priority, WorkStatus } from '@/types/task';
 import { formatDate } from '@/lib/dates';
 import { FollowUpSummary } from '@/types/followUp';
@@ -30,7 +31,7 @@ const STATUS_BADGE: Record<WorkStatus, string> = {
   Completed: 'badge-completed',
 };
 
-export default function TaskRow({ task, index, selected, selectMode, followUpSummary, onSelect, onEdit, onDelete, onFollowUp, onQuickFollowUp, mode = 'tasks' }: TaskRowProps) {
+const TaskRow = memo(function TaskRow({ task, index, selected, selectMode, followUpSummary, onSelect, onEdit, onDelete, onFollowUp, onQuickFollowUp, mode = 'tasks' }: TaskRowProps) {
   const showReason  = task.workStatus === 'InProgress' || task.workStatus === 'Pending';
   const showRemarks = task.workStatus === 'Completed';
   const fuCount = followUpSummary?.count || 0;
@@ -227,7 +228,7 @@ export default function TaskRow({ task, index, selected, selectMode, followUpSum
       </td>
     </tr>
   );
-}
+});
 
 function ActionBtn({ title, icon, onClick, hoverColor, defaultColor }: {
   title: string;
@@ -272,3 +273,5 @@ function ActionBtn({ title, icon, onClick, hoverColor, defaultColor }: {
     </button>
   );
 }
+
+export default TaskRow;

@@ -2,7 +2,7 @@
 import { useState, useEffect, ReactNode, useRef, useCallback } from 'react';
 import { Eye, EyeOff, Clock, Lock } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
-import { apiFetch, BASE_URL } from '@/lib/api';
+import { apiFetch, warmUpBackend } from '@/lib/api';
 import {
   getSessionStatus,
   persistActivityTimestamps,
@@ -394,8 +394,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    // Ping health once on initial landing to pre-warm serverless or cold instances
-    fetch(`${BASE_URL}/api/health`).catch(() => {});
+    warmUpBackend();
   }, []);
 
   const triggerErrorFeedback = useCallback((customMsg?: string) => {
@@ -469,8 +468,10 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     );
   }
 
-  const { timeoutMs } = getSecurityConfig();
-  const configuredPeriodText = formatTimeoutDuration(timeoutMs);
+  const configuredPeriodText =
+    effectiveLocked && effectiveTimedOut
+      ? formatTimeoutDuration(getSecurityConfig().timeoutMs)
+      : '';
 
   return (
     <>
