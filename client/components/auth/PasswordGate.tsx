@@ -25,33 +25,31 @@ const isPublicPath = (path?: string | null): boolean => {
   );
 };
 
+type AuthState = 'initializing' | 'unlocked' | 'locked';
+
 export default function PasswordGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isPublic = isPublicPath(pathname) || (typeof window !== 'undefined' && isPublicPath(window.location.pathname));
 
-  const [mounted, setMounted] = useState(false);
-  const [isLocked, setIsLocked] = useState(!isPublic);
+  const [authState, setAuthState] = useState<AuthState>(() => (isPublic ? 'unlocked' : 'initializing'));
   const [isTimedOut, setIsTimedOut] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('Incorrect passcode. Please try again.');
-  const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [shake, setShake] = useState(false);
+  const [isTextSecuritySupported, setIsTextSecuritySupported] = useState(false);
 
-  // Synchronize lock status for protected routes without SSR hydration mismatches
-  const syncStatus = mounted && !isPublic ? getSessionStatus(false) : null;
-  const effectiveLocked = !isPublic && (mounted && syncStatus ? syncStatus.isLocked : isLocked);
-  const effectiveTimedOut = effectiveLocked && (syncStatus ? syncStatus.isTimedOut : isTimedOut);
+  const authStateRef = useRef<AuthState>(authState);
+  authStateRef.current = authState;
+  const isTimedOutRef = useRef<boolean>(isTimedOut);
+  isTimedOutRef.current = isTimedOut;
 
-  const isTextSecuritySupported =
-    mounted &&
-    typeof window !== 'undefined' &&
-    ('WebkitTextSecurity' in document.documentElement.style ||
-      Boolean(window.CSS && CSS.supports('-webkit-text-security', 'disc')));
+  const effectiveLocked = !isPublic && authState === 'locked';
+  const effectiveTimedOut = effectiveLocked && isTimedOut;
 
   const inputRef = useRef<HTMLInputElement>(null);
   const timeoutInputRef = useRef<HTMLInputElement>(null);
@@ -118,51 +116,53 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
   const checkSyncState = useCallback(() => {
     if (isPublic) {
-      setLoading(false);
-      setIsLocked(false);
       setIsTimedOut(false);
+      setAuthState('unlocked');
       return;
     }
 
-    const status = getSessionStatus(isPublic);
+    try {
+      const status = getSessionStatus(false);
 
-    if (status.isLocked) {
-      saveCurrentReturnUrl();
-      setIsLocked(true);
-      setIsTimedOut(status.isTimedOut);
+      if (status.isLocked) {
+        saveCurrentReturnUrl();
+        setIsTimedOut(status.isTimedOut);
+        setAuthState('locked');
 
-      if (timeoutTimerRef.current) {
-        clearTimeout(timeoutTimerRef.current);
-        timeoutTimerRef.current = null;
-      }
-
-      // If in Session Timeout stage, continue countdown toward maximum session expiration
-      if (status.isTimedOut && status.remainingMaxSessionMs > 0 && Number.isFinite(status.remainingMaxSessionMs)) {
-        if (maxDurationTimerRef.current) {
-          clearTimeout(maxDurationTimerRef.current);
+        if (timeoutTimerRef.current) {
+          clearTimeout(timeoutTimerRef.current);
+          timeoutTimerRef.current = null;
         }
-        maxDurationTimerRef.current = setTimeout(() => {
-          triggerMaxSessionExpiration();
-        }, status.remainingMaxSessionMs);
-      } else if (maxDurationTimerRef.current) {
-        clearTimeout(maxDurationTimerRef.current);
-        maxDurationTimerRef.current = null;
+
+        // If in Session Timeout stage, continue countdown toward maximum session expiration
+        if (status.isTimedOut && status.remainingMaxSessionMs > 0 && Number.isFinite(status.remainingMaxSessionMs)) {
+          if (maxDurationTimerRef.current) {
+            clearTimeout(maxDurationTimerRef.current);
+          }
+          maxDurationTimerRef.current = setTimeout(() => {
+            triggerMaxSessionExpiration();
+          }, status.remainingMaxSessionMs);
+        } else if (maxDurationTimerRef.current) {
+          clearTimeout(maxDurationTimerRef.current);
+          maxDurationTimerRef.current = null;
+        }
+        return;
       }
 
-      setLoading(false);
-      return;
+      setIsTimedOut(false);
+      setAuthState('unlocked');
+      scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
+    } catch {
+      // Fail closed if storage access throws during initialization
+      setIsTimedOut(false);
+      setAuthState('locked');
     }
-
-    setIsLocked(false);
-    setIsTimedOut(false);
-    setLoading(false);
-    scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
   }, [isPublic, saveCurrentReturnUrl, scheduleTimeout, triggerMaxSessionExpiration]);
 
   checkSyncStateRef.current = checkSyncState;
 
   const handleUserActivity = useCallback(() => {
-    if (isLocked || isTimedOut) return;
+    if (authStateRef.current !== 'unlocked' || isTimedOutRef.current) return;
 
     const { timeoutMs, maxSessionMs } = getSecurityConfig();
     if (timeoutMs === 0 && maxSessionMs === 0) return;
@@ -181,13 +181,18 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     if (!status.isLocked) {
       scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
     }
-  }, [isLocked, isTimedOut, scheduleTimeout]);
+  }, [scheduleTimeout]);
 
   useEffect(() => {
-    setMounted(true);
+    setIsTextSecuritySupported(
+      typeof window !== 'undefined' &&
+      ('WebkitTextSecurity' in document.documentElement.style ||
+        Boolean(window.CSS && CSS.supports('-webkit-text-security', 'disc')))
+    );
+
     if (isPublic) {
-      setLoading(false);
-      setIsLocked(false);
+      setIsTimedOut(false);
+      setAuthState('unlocked');
       return;
     }
 
@@ -213,13 +218,13 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         checkSyncState();
-      } else if (!isLocked && !isPublic) {
+      } else if (authStateRef.current === 'unlocked' && !isPublic) {
         persistActivityTimestamps(Date.now());
       }
     };
 
     const onPageHide = () => {
-      if (!isLocked && !isPublic) {
+      if (authStateRef.current === 'unlocked' && !isPublic) {
         persistActivityTimestamps(Date.now());
       }
     };
@@ -381,7 +386,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     }
 
     setTimeout(() => {
-      setIsLocked(false);
+      setAuthState('unlocked');
       setIsTimedOut(false);
       setIsUnlocking(false);
       setPassword('');
@@ -453,9 +458,14 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
   if (isPublic) return <>{children}</>;
 
-  if (loading && !effectiveLocked) {
+  if (authState === 'initializing') {
     return (
-      <div style={{ position: 'fixed', inset: 0, background: 'var(--bg-base)', zIndex: 99999 }} />
+      <div
+        data-testid="auth-loading-screen"
+        aria-busy="true"
+        aria-label="Loading workspace"
+        style={{ position: 'fixed', inset: 0, background: 'var(--bg-base)', zIndex: 99999 }}
+      />
     );
   }
 
