@@ -297,7 +297,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
         return;
       }
 
-      res.status(401).json({
+      res.status(200).json({
         valid: false,
         remainingAttempts: failResult.remainingAttempts,
         error: 'Incorrect passcode. Please try again.',
