@@ -191,13 +191,15 @@ export default function TaskFormFields({ data, onChange, errors = {} }: TaskForm
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
       <div>
         <label className="label" htmlFor="field-title" style={{ marginBottom: 4 }}>Task Title *</label>
-        <input
+        <AutoResizeTextarea
           id="field-title"
-          className="input"
-          type="text"
+          rows={1}
           placeholder="Enter a clear, concise task title"
           value={data.title}
           onChange={(e) => onChange('title', e.target.value)}
+          minHeight={48}
+          maxHeight={120}
+          allowManualResize={false}
           style={{ borderColor: errors.title ? 'var(--high)' : undefined }}
         />
         {errors.title && <span style={{ fontSize: 11, color: 'var(--high)', marginTop: 4, display: 'block' }}>{errors.title}</span>}
