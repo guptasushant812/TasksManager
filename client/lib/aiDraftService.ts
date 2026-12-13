@@ -13,6 +13,41 @@ export interface AiDraftResponse {
   clearedAt?: string | null;
 }
 
+/**
+ * Counts non-empty numbered tasks (e.g. "1) ..." or "1. ...") in raw AI draft text,
+ * falling back to 1 when non-empty unnumbered notes are present.
+ */
+export function countRawTextTasks(rawText: string): number {
+  const trimmed = rawText?.trim();
+  if (!trimmed) return 0;
+
+  const lines = rawText.split(/\r?\n/);
+  const numberedPrefix = /^\s*\d+\s*[.)]\s*(.*)$/;
+  let foundNumbered = false;
+  let count = 0;
+  let currentHasContent = false;
+
+  for (const line of lines) {
+    const match = line.match(numberedPrefix);
+    if (match) {
+      if (foundNumbered && currentHasContent) {
+        count++;
+      }
+      foundNumbered = true;
+      currentHasContent = match[1].trim().length > 0;
+    } else if (foundNumbered && line.trim().length > 0) {
+      currentHasContent = true;
+    }
+  }
+
+  if (foundNumbered) {
+    if (currentHasContent) count++;
+    return count;
+  }
+
+  return 1;
+}
+
 export async function fetchAiDraftState(): Promise<AiDraftResponse | null> {
   try {
     const res = await apiFetch<AiDraftResponse>('/api/ai-draft/state');

@@ -5,7 +5,7 @@ import { TaskFilters } from '@/types/task';
 import ManualTaskForm, { SyncStatus } from './ManualTaskForm';
 import AiInputForm from './AiInputForm';
 import { PenLine, Sparkles, X, ArrowLeft, RefreshCw, CloudCheck, CheckCircle2 } from 'lucide-react';
-import { fetchAiDraftState, fetchManualDraftState } from '@/lib/aiDraftService';
+import { fetchAiDraftState, fetchManualDraftState, countRawTextTasks } from '@/lib/aiDraftService';
 
 interface NewTaskModalProps {
   defaultFilters: TaskFilters;
@@ -76,13 +76,12 @@ export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTa
     fetchAiDraftState().then((res) => {
       const serverDraft = res?.draft;
       if (serverDraft && (serverDraft.rawText?.trim() || (Array.isArray(serverDraft.drafts) && serverDraft.drafts.length > 0))) {
-        if (Array.isArray(serverDraft.drafts) && serverDraft.drafts.length > 0) {
-          setHasAiDraft(true);
-          setDraftCount(serverDraft.drafts.length);
-        } else {
-          setHasAiDraft(true);
-          setDraftCount(null);
-        }
+        const count =
+          Array.isArray(serverDraft.drafts) && serverDraft.drafts.length > 0
+            ? serverDraft.drafts.length
+            : countRawTextTasks(serverDraft.rawText || '');
+        setHasAiDraft(true);
+        setDraftCount(count > 0 ? count : null);
       } else {
         setHasAiDraft(false);
         setDraftCount(null);
