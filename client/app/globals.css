@@ -9024,6 +9024,56 @@ body {
   box-sizing: border-box;
 }
 
+.regen-instruction-textarea {
+  width: 100%;
+  min-height: 42px;
+  max-height: 140px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 9px 12px;
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .regen-instruction-textarea {
+    max-height: 120px;
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+}
+
+.regen-close-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.regen-close-btn:hover,
+.regen-close-btn:focus-visible {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.32);
+  color: #ef4444;
+}
+
+.regen-close-btn:focus-visible {
+  outline: 2px solid rgba(239, 68, 68, 0.45);
+  outline-offset: 1px;
+}
+
 .manual-task-footer {
   display: flex;
   gap: 10px;
