@@ -18,22 +18,50 @@ function cleanAndExtractEntities(list: string[]): string[] {
   return Array.from(set).sort((a, b) => a.localeCompare(b));
 }
 
+const GIVEN_BY_CACHE_TTL_MS = 60_000;
+let cachedOptions: string[] | null = null;
+let cachedAt = 0;
+let inFlightGivenBy: Promise<string[] | null> | null = null;
+
+async function loadGivenByOptions(): Promise<string[] | null> {
+  if (cachedOptions && Date.now() - cachedAt < GIVEN_BY_CACHE_TTL_MS) {
+    return cachedOptions;
+  }
+  if (!inFlightGivenBy) {
+    inFlightGivenBy = apiFetch<{ success: boolean; data: string[] }>('/api/tasks/given-by')
+      .then((res) => {
+        if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
+          cachedOptions = cleanAndExtractEntities(res.data);
+          cachedAt = Date.now();
+          return cachedOptions;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inFlightGivenBy = null;
+      });
+  }
+  return inFlightGivenBy;
+}
+
 export function useGivenByOptions(): string[] {
   const [options, setOptions] = useState<string[]>(() =>
-    cleanAndExtractEntities([...STANDARD_GIVEN_BY_LIST])
+    cachedOptions ?? cleanAndExtractEntities([...STANDARD_GIVEN_BY_LIST])
   );
 
   useEffect(() => {
+    if (cachedOptions && Date.now() - cachedAt < GIVEN_BY_CACHE_TTL_MS) {
+      setOptions(cachedOptions);
+      return;
+    }
+
     let mounted = true;
-    apiFetch<{ success: boolean; data: string[] }>('/api/tasks/given-by')
-      .then((res) => {
-        if (mounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
-          setOptions(cleanAndExtractEntities(res.data));
-        }
-      })
-      .catch(() => {
-        // Fall back to standard list if request fails
-      });
+    loadGivenByOptions().then((loaded) => {
+      if (mounted && loaded) {
+        setOptions(loaded);
+      }
+    });
 
     return () => {
       mounted = false;

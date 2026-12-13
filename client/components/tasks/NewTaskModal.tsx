@@ -18,6 +18,7 @@ type Mode = null | 'manual' | 'ai';
 export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTaskModalProps) {
   const [mode, setMode] = useState<Mode>(null);
   const [manualDraftCount, setManualDraftCount] = useState<number>(0);
+  const [initialManualDrafts, setInitialManualDrafts] = useState<any[] | null>(null);
   const [hasAiDraft, setHasAiDraft] = useState(false);
   const [draftCount, setDraftCount] = useState<number | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -61,19 +62,27 @@ export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTa
   }, [handleCloseModal]);
 
   useEffect(() => {
+    if (mode !== null) return;
+
     try {
       localStorage.removeItem('tasksmanager_ai_draft_state_v1');
     } catch {}
 
+    let active = true;
+
     fetchManualDraftState().then((res) => {
+      if (!active) return;
       if (res && Array.isArray(res.drafts) && res.drafts.length > 0) {
         setManualDraftCount(res.drafts.length);
+        setInitialManualDrafts(res.drafts);
       } else {
         setManualDraftCount(0);
+        setInitialManualDrafts([]);
       }
     });
 
     fetchAiDraftState().then((res) => {
+      if (!active) return;
       const serverDraft = res?.draft;
       if (serverDraft && (serverDraft.rawText?.trim() || (Array.isArray(serverDraft.drafts) && serverDraft.drafts.length > 0))) {
         const count =
@@ -87,6 +96,10 @@ export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTa
         setDraftCount(null);
       }
     });
+
+    return () => {
+      active = false;
+    };
   }, [mode]);
 
   if (!mounted || typeof document === 'undefined') return null;
@@ -253,6 +266,7 @@ export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTa
             <div className="animate-fade-in" style={{ height: '100%', minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
               <ManualTaskForm
                 defaultFilters={defaultFilters}
+                initialDrafts={initialManualDrafts}
                 onSaved={onSaved}
                 onCancel={handleBackToSelection}
                 onSyncStatusChange={(status, restoring) => {

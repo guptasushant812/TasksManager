@@ -29,6 +29,7 @@ export type SyncStatus = 'idle' | 'saving' | 'synced' | 'local_only';
 
 interface ManualTaskFormProps {
   defaultFilters: TaskFilters;
+  initialDrafts?: any[] | null;
   onSaved: () => void;
   onCancel: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
@@ -91,7 +92,7 @@ function isDraftDirty(d: DraftTask, defaultFilters?: TaskFilters): boolean {
   return false;
 }
 
-export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDirtyChange, onSyncStatusChange, onProcessingChange }: ManualTaskFormProps) {
+export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved, onCancel, onDirtyChange, onSyncStatusChange, onProcessingChange }: ManualTaskFormProps) {
   const [drafts, setDrafts] = useState<DraftTask[]>([createEmptyDraft(defaultFilters)]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -156,39 +157,49 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
 
   useEffect(() => {
     let isMounted = true;
+
+    const applyRestoredDrafts = (manualDrafts: any[] | undefined | null) => {
+      if (Array.isArray(manualDrafts) && manualDrafts.length > 0) {
+        const restoredDrafts: DraftTask[] = manualDrafts.map((d: any) => ({
+          id: d.id || generateId(),
+          title: d.title || '',
+          description: d.description || '',
+          givenBy: d.givenBy || defaultFilters?.givenBy || '',
+          contactPerson: d.contactPerson || '',
+          priority: (d.priority as Priority) || 'Medium',
+          workStatus: (d.workStatus as WorkStatus) || 'Pending',
+          reason: d.reason || '',
+          remarks: d.remarks || '',
+          pendingReason: d.pendingReason || '',
+          inProgressReason: d.inProgressReason || '',
+          completedRemarks: d.completedRemarks || '',
+          date: d.date || (defaultFilters?.day ? toIsoDate(defaultFilters.day) : toIsoDate(new Date())),
+          dueDate: d.dueDate || '',
+        }));
+
+        setDrafts(restoredDrafts);
+        lastSavedPayloadRef.current = JSON.stringify(restoredDrafts.map(({ id, ...rest }) => rest));
+        setSyncStatus('synced');
+        restoredDrafts.forEach((_, idx) => loadRegenInstruction(idx));
+      } else {
+        setSyncStatus('idle');
+        loadRegenInstruction(0);
+      }
+    };
+
+    if (initialDrafts !== undefined && initialDrafts !== null) {
+      applyRestoredDrafts(initialDrafts);
+      setIsRestoring(false);
+      setIsHydrated(true);
+      return;
+    }
+
     setIsRestoring(true);
 
     fetchManualDraftState()
       .then((res) => {
         if (!isMounted || isDeletingRef.current) return;
-        const manualDrafts = res?.drafts;
-
-        if (Array.isArray(manualDrafts) && manualDrafts.length > 0) {
-          const restoredDrafts: DraftTask[] = manualDrafts.map((d: any) => ({
-            id: d.id || generateId(),
-            title: d.title || '',
-            description: d.description || '',
-            givenBy: d.givenBy || defaultFilters?.givenBy || '',
-            contactPerson: d.contactPerson || '',
-            priority: (d.priority as Priority) || 'Medium',
-            workStatus: (d.workStatus as WorkStatus) || 'Pending',
-            reason: d.reason || '',
-            remarks: d.remarks || '',
-            pendingReason: d.pendingReason || '',
-            inProgressReason: d.inProgressReason || '',
-            completedRemarks: d.completedRemarks || '',
-            date: d.date || (defaultFilters?.day ? toIsoDate(defaultFilters.day) : toIsoDate(new Date())),
-            dueDate: d.dueDate || '',
-          }));
-
-          setDrafts(restoredDrafts);
-          lastSavedPayloadRef.current = JSON.stringify(restoredDrafts.map(({ id, ...rest }) => rest));
-          setSyncStatus('synced');
-          restoredDrafts.forEach((_, idx) => loadRegenInstruction(idx));
-        } else {
-          setSyncStatus('idle');
-          loadRegenInstruction(0);
-        }
+        applyRestoredDrafts(res?.drafts);
       })
       .catch((e) => {
         console.error('Failed to load manual draft from cloud:', e);

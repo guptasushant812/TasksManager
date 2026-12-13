@@ -29,6 +29,45 @@ interface ImproveResponse extends RegenSuggestionState {
   error?: string;
 }
 
+interface RegenAiPrefs {
+  preferredModel: string;
+  customProvider: string;
+  customApiKey: string;
+}
+
+const REGEN_PREFS_TTL_MS = 60_000;
+let cachedRegenAiPrefs: RegenAiPrefs | null = null;
+let cachedRegenAiPrefsAt = 0;
+let inFlightRegenAiPrefs: Promise<RegenAiPrefs | null> | null = null;
+
+async function loadRegenAiPrefs(): Promise<RegenAiPrefs | null> {
+  if (cachedRegenAiPrefs && Date.now() - cachedRegenAiPrefsAt < REGEN_PREFS_TTL_MS) {
+    return cachedRegenAiPrefs;
+  }
+  if (!inFlightRegenAiPrefs) {
+    inFlightRegenAiPrefs = apiFetch<any>('/api/settings')
+      .then((data) => {
+        const prov = (data?.activeAiProvider || 'gemini') as string;
+        const key = data?.aiKeys && typeof data.aiKeys === 'object'
+          ? (data.aiKeys[prov] || data.aiKeys.gemini || data.aiKeys.groq || data.aiKeys.grok || '')
+          : '';
+        const prefs: RegenAiPrefs = {
+          preferredModel: data?.preferredAiModel || 'auto',
+          customProvider: prov,
+          customApiKey: key,
+        };
+        cachedRegenAiPrefs = prefs;
+        cachedRegenAiPrefsAt = Date.now();
+        return prefs;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inFlightRegenAiPrefs = null;
+      });
+  }
+  return inFlightRegenAiPrefs;
+}
+
 interface ApplyResponse {
   success?: boolean;
   updatedDraft?: Partial<TaskDraft>;
@@ -74,21 +113,15 @@ export function useTaskRegenerate(
   );
 
   useEffect(() => {
-    apiFetch<any>('/api/settings')
-      .then((data) => {
-        const prov = (data?.activeAiProvider || 'gemini') as string;
-        const key = data?.aiKeys && typeof data.aiKeys === 'object'
-          ? (data.aiKeys[prov] || data.aiKeys.gemini || data.aiKeys.groq || data.aiKeys.grok || '')
-          : '';
-        setAiPrefs({
-          preferredModel: data?.preferredAiModel || 'auto',
-          customProvider: prov,
-          customApiKey: key,
-        });
-      })
-      .catch(() => {});
+    let mounted = true;
+    loadRegenAiPrefs().then((prefs) => {
+      if (mounted && prefs) {
+        setAiPrefs(prefs);
+      }
+    });
 
     return () => {
+      mounted = false;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, []);
