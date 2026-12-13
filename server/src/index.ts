@@ -6,6 +6,7 @@ import { connectDB } from './config/db';
 import taskRoutes from './routes/tasks';
 import summaryRoutes from './routes/summary';
 import aiDraftRoutes from './routes/aiDraft';
+import regenerateRoutes from './routes/regenerate';
 import exportRoutes from './routes/export';
 import settingsRoutes from './routes/settings';
 import publicRoutes from './routes/public';
@@ -59,6 +60,7 @@ app.use('/api', sessionValidator);
 
 // ai-draft must be mounted before tasks router to avoid route conflicts
 app.use('/api/ai-draft', aiDraftRoutes);
+app.use('/api/regenerate', regenerateRoutes);
 app.use('/api/tasks/:taskId/follow-ups/:followUpId/attachments', attachmentRoutes);
 app.use('/api/tasks/:taskId/follow-ups', followUpRoutes);
 app.use('/api/tasks', taskRoutes);

@@ -8422,10 +8422,16 @@ body {
   flex-shrink: 0;
 }
 
-.new-task-close-btn:hover {
+.new-task-close-btn:hover,
+.new-task-close-btn:focus-visible {
   background: rgba(239, 68, 68, 0.12);
   border-color: rgba(239, 68, 68, 0.4);
   color: #f87171;
+}
+
+.new-task-close-btn:focus-visible {
+  outline: 2px solid rgba(239, 68, 68, 0.45);
+  outline-offset: 2px;
 }
 
 .new-task-close-btn:disabled {
@@ -9024,13 +9030,37 @@ body {
   box-sizing: border-box;
 }
 
+.regen-panel {
+  padding: 12px 14px;
+  margin-bottom: 4px;
+  background: var(--bg-hover);
+  border: none;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 480px) {
+  .regen-panel {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+}
+
 .regen-instruction-textarea {
   width: 100%;
-  min-height: 42px;
-  max-height: 140px;
+  min-height: 36px;
+  max-height: 120px;
   font-size: 12.5px;
-  line-height: 1.5;
-  padding: 9px 12px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  color: #E2E8F0 !important;
+  caret-color: #FFFFFF;
   resize: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -9038,8 +9068,77 @@ body {
   box-sizing: border-box;
 }
 
+.regen-instruction-textarea::placeholder {
+  color: #94A3B8;
+  opacity: 0.75;
+}
+
+html:not(.dark) .regen-instruction-textarea {
+  color: var(--text-primary) !important;
+  caret-color: var(--text-primary);
+}
+
+.regen-improve-btn {
+  padding: 6px 14px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 650;
+  border-radius: var(--radius-sm, 6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: #E2E8F0;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.regen-improve-btn:hover:not(:disabled),
+.regen-improve-btn:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.regen-improve-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html:not(.dark) .regen-improve-btn {
+  color: var(--text-primary);
+}
+
+html:not(.dark) .regen-improve-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+
 @media (max-width: 640px) {
-  .regen-instruction-textarea {
+  .regen-panel {
+  padding: 14px 16px;
+  margin-bottom: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--border));
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 480px) {
+  .regen-panel {
+    padding: 12px;
+    gap: 8px;
+  }
+}
+
+.regen-instruction-textarea {
     max-height: 120px;
     font-size: 13px;
     padding: 8px 10px;

@@ -1,10 +1,11 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useTasks } from '@/hooks/useTasks';
+import { useTaskRegenerate } from '@/hooks/useTaskRegenerate';
 import { toIsoDate } from '@/lib/dates';
 import { Priority, WorkStatus, TaskFilters, TaskDraft } from '@/types/task';
 import TaskFormFields from './TaskFormFields';
-import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
+import TaskRegeneratePanel, { MIN_REGEN_INSTRUCTION_LENGTH } from './TaskRegeneratePanel';
 import { normalizeGivenBy } from '@/lib/normalizeGivenBy';
 import { validateSingleField, validateTaskForm } from '@/lib/taskValidation';
 import {
@@ -12,13 +13,16 @@ import {
   Plus,
   Trash2,
   RefreshCw,
-  Sparkles,
-  X,
   AlertTriangle,
   CheckCircle2,
   Check,
+  X,
 } from 'lucide-react';
-import { fetchManualDraftState, saveManualDraftState, deleteManualDraftState } from '@/lib/aiDraftService';
+import {
+  fetchManualDraftState,
+  saveManualDraftState,
+  deleteManualDraftState,
+} from '@/lib/aiDraftService';
 import { showSuccessToast } from '@/lib/toast';
 
 export type SyncStatus = 'idle' | 'saving' | 'synced' | 'local_only';
@@ -102,9 +106,6 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
   const lastSavedPayloadRef = useRef<string>('');
   const isDeletingRef = useRef(false);
 
-  const [activeRegenId, setActiveRegenId] = useState<string | null>(null);
-  const [regenInstruction, setRegenInstruction] = useState('');
-
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -117,9 +118,31 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
   } | null>(null);
 
   const { createTask } = useTasks();
+  const {
+    activeRegenId,
+    instructions: regenInstructions,
+    clarificationAnswers,
+    setClarificationAnswers,
+    loadingTaskId,
+    applyingTaskId,
+    regenErrors,
+    suggestionsByTask,
+    getRegenKey,
+    setTaskError,
+    loadInstruction: loadRegenInstruction,
+    changeInstruction,
+    flushInstruction,
+    resetAllInstructions,
+    openRegen,
+    closeRegen,
+    improveTask,
+    applySuggestions,
+  } = useTaskRegenerate('manual', (status) => {
+    setSyncStatus(status === 'synced' && !isDirty ? 'idle' : status);
+  });
 
   const isDirty = drafts.length > 1 || drafts.some((d) => isDraftDirty(d, defaultFilters));
-  const isProcessing = saving;
+  const isProcessing = saving || loadingTaskId !== null || applyingTaskId !== null;
   const firstIncompleteIndex = drafts.findIndex((d) => Object.keys(validateTaskForm(d)).length > 0);
   const canAddAnother = firstIncompleteIndex === -1;
   const incompleteTaskNum = firstIncompleteIndex !== -1 ? firstIncompleteIndex + 1 : 1;
@@ -161,8 +184,10 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
           setDrafts(restoredDrafts);
           lastSavedPayloadRef.current = JSON.stringify(restoredDrafts.map(({ id, ...rest }) => rest));
           setSyncStatus('synced');
+          restoredDrafts.forEach((_, idx) => loadRegenInstruction(idx));
         } else {
           setSyncStatus('idle');
+          loadRegenInstruction(0);
         }
       })
       .catch((e) => {
@@ -313,8 +338,7 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
           deleteManualDraftState();
           setDrafts([createEmptyDraft(defaultFilters)]);
           setErrors({});
-          setActiveRegenId(null);
-          setRegenInstruction('');
+          resetAllInstructions();
           setSyncStatus('idle');
           lastSavedPayloadRef.current = '';
           setTimeout(() => {
@@ -354,8 +378,7 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
           deleteManualDraftState();
           setDrafts([createEmptyDraft(defaultFilters)]);
           setErrors({});
-          setActiveRegenId(null);
-          setRegenInstruction('');
+          resetAllInstructions();
           setSyncStatus('idle');
           lastSavedPayloadRef.current = '';
           setIsSelectMode(false);
@@ -389,16 +412,96 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
       onConfirm: () => {
         setDrafts((prev) => prev.filter((d) => d.id !== draft.id));
         if (activeRegenId === draft.id) {
-          setActiveRegenId(null);
-          setRegenInstruction('');
+          closeRegen(draft.id, index);
         }
       },
     });
   }
 
-  // Independent Regenerate handler kept inactive until its standalone AI implementation is added.
-  function handleRegenerateSubmit() {
-    return;
+  async function handleRegenerateSubmit(
+    draft: DraftTask,
+    taskIndex: number,
+    regenKey: string,
+    isDraftComplete: boolean,
+    clarificationAnswer?: string
+  ) {
+    if (!isDraftComplete) {
+      setTaskError(regenKey, `Please fill all required (*) fields for Task ${taskIndex + 1} first.`);
+      return;
+    }
+
+    const trimmed = (regenInstructions[regenKey] || '').trim();
+    if (trimmed.length < MIN_REGEN_INSTRUCTION_LENGTH) {
+      setTaskError(regenKey, `Enter at least ${MIN_REGEN_INSTRUCTION_LENGTH} characters for Task ${taskIndex + 1}.`);
+      return;
+    }
+
+    // Flush pending instruction & draft saves so backend always uses the latest state
+    await flushInstruction(taskIndex);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const cleanDrafts = drafts.map(({ id, ...rest }) => rest);
+      const saved = await saveManualDraftState(cleanDrafts as TaskDraft[]);
+      if (saved) {
+        lastSavedPayloadRef.current = JSON.stringify(cleanDrafts);
+        setSyncStatus('synced');
+      }
+    }
+
+    const existing = suggestionsByTask[draft.id];
+    const previousQuestion = existing?.clarification?.question;
+    const { id: _id, ...draftSnapshot } = draft;
+
+    await improveTask({
+      taskId: draft.id,
+      taskIndex,
+      draftSnapshot,
+      instruction: trimmed,
+      clarificationAnswer: clarificationAnswer?.trim(),
+      previousQuestion,
+    });
+
+    if (clarificationAnswer) {
+      setClarificationAnswers((prev) => {
+        const next = { ...prev };
+        delete next[draft.id];
+        return next;
+      });
+    }
+  }
+
+  async function handleApplyRegenerate(draft: DraftTask, taskIndex: number, regenKey: string) {
+    const suggestion = suggestionsByTask[draft.id];
+    if (!suggestion || suggestion.isOutdated || suggestion.targetFields.length === 0) return;
+
+    const { id: _id, ...draftSnapshot } = draft;
+    const res = await applySuggestions({
+      taskId: draft.id,
+      taskIndex,
+      draftSnapshot,
+      proposedChanges: suggestion.proposedChanges,
+      baseHash: suggestion.baseHash,
+      instruction: (regenInstructions[regenKey] || '').trim(),
+    });
+
+    if (res.applied && res.updatedDraft) {
+      const nextDrafts = drafts.map((d) =>
+        d.id === draft.id
+          ? {
+              ...d,
+              ...res.updatedDraft,
+              priority: (res.updatedDraft?.priority as Priority) || d.priority,
+              workStatus: (res.updatedDraft?.workStatus as WorkStatus) || d.workStatus,
+            }
+          : d
+      );
+      setDrafts(nextDrafts);
+      lastSavedPayloadRef.current = JSON.stringify(nextDrafts.map(({ id, ...rest }) => rest));
+      setSyncStatus(isDirty ? 'synced' : 'idle');
+      closeRegen(draft.id, taskIndex);
+      showSuccessToast('Changes Applied Successfully');
+    }
   }
 
   function validateDrafts(): boolean {
@@ -665,9 +768,16 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
             }
           });
 
+          const regenKey = getRegenKey(i);
           const isRegenBoxOpen = activeRegenId === draft.id;
           const isSelectedForDiscard = isSelectMode && selectedTaskIds.has(draft.id);
           const isDraftCompleteForAi = Object.keys(validateTaskForm(draft)).length === 0;
+          const currentRegenText = regenInstructions[regenKey] || '';
+          const regenError = regenErrors[regenKey] || regenErrors[draft.id];
+          const regenSuggestion = suggestionsByTask[draft.id];
+          const isThisImproving = loadingTaskId === draft.id;
+          const isThisApplying = applyingTaskId === draft.id;
+          const isRegenBusy = isThisImproving || isThisApplying;
 
           return (
             <div
@@ -751,23 +861,19 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
                   <button
                     type="button"
                     onClick={() => {
-                      if (isRegenBoxOpen) {
-                        setActiveRegenId(null);
-                        setRegenInstruction('');
-                      } else {
-                        setActiveRegenId(draft.id);
-                        setRegenInstruction('');
+                      if (!isRegenBoxOpen) {
+                        openRegen(draft.id, i);
                       }
                     }}
-                    disabled={!isDraftCompleteForAi || saving}
+                    disabled={!isDraftCompleteForAi || isRegenBoxOpen || saving || isRegenBusy}
                     style={{
                       background: isRegenBoxOpen && isDraftCompleteForAi ? 'var(--accent-subtle)' : 'transparent',
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius-sm, 4px)',
                       padding: '4px 10px',
-                      cursor: (!isDraftCompleteForAi || saving) ? 'not-allowed' : 'pointer',
+                      cursor: (!isDraftCompleteForAi || saving || isRegenBusy) ? 'not-allowed' : isRegenBoxOpen ? 'default' : 'pointer',
                       color: !isDraftCompleteForAi ? 'var(--text-muted)' : 'var(--accent)',
-                      opacity: (!isDraftCompleteForAi || saving) ? 0.45 : 1,
+                      opacity: (!isDraftCompleteForAi || saving || isRegenBusy) ? 0.45 : 1,
                       fontSize: 12,
                       fontWeight: 700,
                       display: 'inline-flex',
@@ -775,10 +881,16 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
                       gap: 6,
                       transition: 'all 0.15s ease',
                     }}
-                    title={!isDraftCompleteForAi ? 'Fill all required (*) fields to enable Regenerate' : 'Open Regenerate instruction box'}
+                    title={!isDraftCompleteForAi ? 'Fill all required (*) fields to enable Regenerate' : isRegenBoxOpen ? 'Use the × button to close Regenerate' : 'Open Regenerate instruction box'}
                   >
-                    <RefreshCw style={{ width: 12, height: 12 }} />
-                    <span>Regenerate</span>
+                    <RefreshCw
+                      style={{
+                        width: 12,
+                        height: 12,
+                        animation: isThisImproving ? 'spin 1s linear infinite' : 'none',
+                      }}
+                    />
+                    <span>{isThisImproving ? 'Improving…' : 'Regenerate'}</span>
                   </button>
 
                   {drafts.length > 1 && (
@@ -818,94 +930,38 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
                 }}
               >
                 {isRegenBoxOpen && (
-                  <div
-                    style={{
-                      padding: 14,
-                      marginBottom: 18,
-                      background: 'var(--bg-elevated)',
-                      border: '1px solid var(--accent)',
-                      borderRadius: 'var(--radius-md)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: 'var(--accent)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <Sparkles style={{ width: 13, height: 13 }} /> Improve Task {i + 1} with AI
-                      </span>
-                      <button
-                        type="button"
-                        className="regen-close-btn"
-                        onClick={() => {
-                          setActiveRegenId(null);
-                          setRegenInstruction('');
-                        }}
-                        aria-label="Close Regenerate panel"
-                        title="Close Regenerate panel"
-                      >
-                        <X style={{ width: 15, height: 15 }} />
-                      </button>
-                    </div>
-
-                    <AutoResizeTextarea
-                      className="input regen-instruction-textarea"
-                      minHeight={42}
-                      maxHeight={140}
-                      allowManualResize={false}
-                      rows={1}
-                      placeholder="Optional instruction: e.g., 'Make title punchier', 'Add action items'..."
-                      value={regenInstruction}
-                      onChange={(e) => setRegenInstruction(e.target.value)}
-                    />
-
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        style={{ padding: '4px 10px', fontSize: 12 }}
-                        onClick={() => {
-                          setActiveRegenId(null);
-                          setRegenInstruction('');
-                        }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{
-                          padding: '4px 14px',
-                          fontSize: 12,
-                          background: 'var(--accent)',
-                          opacity: 0.45,
-                          cursor: 'not-allowed',
-                        }}
-                        onClick={handleRegenerateSubmit}
-                        disabled={true}
-                        title="Regenerate is temporarily unavailable"
-                      >
-                        <Sparkles style={{ width: 12, height: 12 }} /> Improve This Task
-                      </button>
-                    </div>
-                  </div>
+                  <TaskRegeneratePanel
+                    taskNumber={i + 1}
+                    inputId={`regen-input-${draft.id}`}
+                    instruction={currentRegenText}
+                    onInstructionChange={(val) => changeInstruction(draft.id, i, val)}
+                    onCancel={() => closeRegen(draft.id, i)}
+                    onImprove={(ans) => handleRegenerateSubmit(draft, i, regenKey, isDraftCompleteForAi, ans)}
+                    onApply={() => handleApplyRegenerate(draft, i, regenKey)}
+                    error={regenError}
+                    suggestion={regenSuggestion}
+                    clarificationAnswer={clarificationAnswers[draft.id] || ''}
+                    onClarificationAnswerChange={(val) =>
+                      setClarificationAnswers((prev) => ({ ...prev, [draft.id]: val }))
+                    }
+                    isImproving={isThisImproving}
+                    isApplying={isThisApplying}
+                    isDraftComplete={isDraftCompleteForAi}
+                  />
                 )}
 
-                <div
+                <fieldset
+                  disabled={isRegenBoxOpen}
                   style={{
+                    border: 'none',
+                    padding: 0,
+                    margin: 0,
                     width: '100%',
                     maxWidth: '100%',
                     minWidth: 0,
                     boxSizing: 'border-box',
+                    opacity: isRegenBoxOpen ? 0.55 : 1,
+                    transition: 'opacity 0.2s ease',
                   }}
                 >
                   <TaskFormFields
@@ -917,7 +973,7 @@ export default function ManualTaskForm({ defaultFilters, onSaved, onCancel, onDi
                     onChange={(field, val) => handleDraftChange(draft.id, field, val)}
                     errors={draftErrors}
                   />
-                </div>
+                </fieldset>
               </div>
             </div>
           );
