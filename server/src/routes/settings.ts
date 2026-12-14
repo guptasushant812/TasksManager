@@ -7,9 +7,7 @@ import {
   updateMasterPassword,
   getMasterPasswordHash,
   getPasswordStatus,
-  logoutSession,
-  sessionTimeout,
-  recordSessionActivity,
+  lockSession,
 } from '../controllers/settingsController';
 
 const router = Router();
@@ -21,8 +19,6 @@ router.get('/password-hash', getMasterPasswordHash);
 router.post('/regenerate-token', regenerateToken);
 router.post('/verify-password', verifyMasterPassword);
 router.post('/update-password', updateMasterPassword);
-router.post('/logout', logoutSession);
-router.post('/session-timeout', sessionTimeout);
-router.post('/session-activity', recordSessionActivity);
+router.post('/session/lock', lockSession);
 
 export default router;

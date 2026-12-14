@@ -12,6 +12,7 @@ export interface IAuthSession extends Document {
   loginAtIST?: string;
   lastActiveAt: Date;
   lastActiveAtIST?: string;
+  timeoutMsSnapshot: number;
   expiresAt: Date | null;
   expiresAtIST?: string | null;
   logoutAt: Date | null;
@@ -35,6 +36,7 @@ const AuthSessionSchema: Schema = new Schema(
     device: { type: String, default: 'Desktop' },
     loginAt: { type: Date, default: Date.now, index: true },
     lastActiveAt: { type: Date, default: Date.now },
+    timeoutMsSnapshot: { type: Number, default: 900000 },
     expiresAt: { type: Date, default: null },
     logoutAt: { type: Date, default: null },
     durationSeconds: { type: Number, default: 0 },

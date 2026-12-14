@@ -92,6 +92,27 @@ function isDraftDirty(d: DraftTask, defaultFilters?: TaskFilters): boolean {
   return false;
 }
 
+const MANUAL_DRAFT_SESSION_KEY = 'tasksmanager_manual_draft_local';
+
+function readLocalManualDraft(): any[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(MANUAL_DRAFT_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLocalManualDraft(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.removeItem(MANUAL_DRAFT_SESSION_KEY);
+  } catch {}
+}
+
 export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved, onCancel, onDirtyChange, onSyncStatusChange, onProcessingChange }: ManualTaskFormProps) {
   const [drafts, setDrafts] = useState<DraftTask[]>([createEmptyDraft(defaultFilters)]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -187,6 +208,14 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
       }
     };
 
+    const localDrafts = readLocalManualDraft();
+    if (localDrafts) {
+      applyRestoredDrafts(localDrafts);
+      setIsRestoring(false);
+      setIsHydrated(true);
+      return;
+    }
+
     if (initialDrafts !== undefined && initialDrafts !== null) {
       applyRestoredDrafts(initialDrafts);
       setIsRestoring(false);
@@ -220,6 +249,7 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
     if (!isHydrated || isRestoring || isDeletingRef.current) return;
 
     if (!isDirty) {
+      clearLocalManualDraft();
       deleteManualDraftState();
       lastSavedPayloadRef.current = '';
       setSyncStatus('idle');
@@ -228,6 +258,9 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
 
     const cleanDrafts = drafts.map(({ id, ...rest }) => rest);
     const currentPayload = JSON.stringify(cleanDrafts);
+    try {
+      sessionStorage.setItem(MANUAL_DRAFT_SESSION_KEY, currentPayload);
+    } catch {}
     if (currentPayload === lastSavedPayloadRef.current) {
       return;
     }
@@ -346,6 +379,7 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
         confirmText: 'Yes, Discard',
         onConfirm: () => {
           isDeletingRef.current = true;
+          clearLocalManualDraft();
           deleteManualDraftState();
           setDrafts([createEmptyDraft(defaultFilters)]);
           setErrors({});
@@ -386,6 +420,7 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
       onConfirm: () => {
         if (isAll) {
           isDeletingRef.current = true;
+          clearLocalManualDraft();
           deleteManualDraftState();
           setDrafts([createEmptyDraft(defaultFilters)]);
           setErrors({});
@@ -559,6 +594,7 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
         savedList.push({ taskId: created.taskId, title: created.title });
       }
       isDeletingRef.current = true;
+      clearLocalManualDraft();
       await deleteManualDraftState();
       setCreatedTasks(savedList);
       hasCompletedRef.current = false;

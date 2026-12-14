@@ -10,6 +10,11 @@ import {
   setActiveSessionCache,
 } from '../middleware/sessionValidator';
 import {
+  ensurePublicShareLink,
+  recordShareAudit,
+  revokePublicLinkSessions,
+} from '../services/shareAccessService';
+import {
   hashPassword,
   verifyPassword,
   generateSessionToken,
@@ -17,6 +22,10 @@ import {
   recordFailedAttempt,
   resetFailedAttempts,
   getSessionCookieOptions,
+  generatePublicShareToken,
+  hashPublicToken,
+  encryptPublicToken,
+  maskTokenPreview,
 } from '../utils/security';
 
 function extractRequestToken(req: Request): string | undefined {
@@ -96,6 +105,16 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
 
     if (typeof isPublicShareEnabled === 'boolean') {
       settings.isPublicShareEnabled = isPublicShareEnabled;
+      const publicLink = await ensurePublicShareLink();
+      const wasEnabled = publicLink.isEnabled;
+      publicLink.isEnabled = isPublicShareEnabled;
+      if (isPublicShareEnabled) {
+        publicLink.revokedAt = null;
+        publicLink.revokedReason = null;
+      } else if (wasEnabled) {
+        await revokePublicLinkSessions(publicLink._id, 'Public link disabled via settings');
+      }
+      await publicLink.save();
     }
 
     if (aiKeys && typeof aiKeys === 'object') {
@@ -130,7 +149,28 @@ export async function regenerateToken(req: Request, res: Response, next: NextFun
       settings = new Settings();
     }
 
-    settings.publicShareToken = require('crypto').randomBytes(16).toString('hex');
+    const newToken = generatePublicShareToken();
+    const publicLink = await ensurePublicShareLink();
+    publicLink.tokenHash = hashPublicToken(newToken);
+    publicLink.tokenCiphertext = encryptPublicToken(newToken);
+    publicLink.tokenPrefix = maskTokenPreview(newToken);
+    publicLink.tokenVersion = (publicLink.tokenVersion || 1) + 1;
+    publicLink.lastRegeneratedAt = new Date();
+    publicLink.revokedAt = null;
+    publicLink.revokedReason = null;
+    await publicLink.save();
+
+    await revokePublicLinkSessions(publicLink._id, 'Public link token regenerated');
+    await recordShareAudit({
+      req,
+      eventType: 'public_link_token_regenerated',
+      actorType: 'owner',
+      accessMethod: 'public_link',
+      outcome: 'success',
+      details: 'Public link token regenerated',
+    });
+
+    settings.publicShareToken = newToken;
     await settings.save();
 
     const data: any = settings.toObject ? settings.toObject() : { ...settings };
@@ -182,6 +222,7 @@ export async function persistAuthSessionWithRetry(
     device: string;
     loginAt: Date;
     lastActiveAt: Date;
+    timeoutMsSnapshot: number;
     expiresAt: Date | null;
     status: 'active';
     logoutReason: null;
@@ -218,7 +259,7 @@ export async function persistAuthSessionWithRetry(
 
 export async function verifyMasterPassword(req: Request, res: Response, next: NextFunction) {
   try {
-    const { password, timeoutMs, maxSessionMs } = req.body;
+    const { password, timeoutMs } = req.body;
     const clientInfo = parseClientInfo(req);
 
     // Enforce server-side brute-force lockout
@@ -331,16 +372,18 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
 
     // Create session in memory immediately and persist to MongoDB without blocking the unlock response
     const sessionToken = generateSessionToken();
-    const parsedTimeout = typeof timeoutMs === 'number' && timeoutMs >= 0 ? timeoutMs : 900000;
-    const parsedMaxSession = typeof maxSessionMs === 'number' && maxSessionMs > 0 ? maxSessionMs : (parsedTimeout > 0 ? parsedTimeout * 3 : 0);
-    const expiresAt = parsedMaxSession > 0 ? new Date(Date.now() + parsedMaxSession) : (parsedTimeout > 0 ? new Date(Date.now() + parsedTimeout) : null);
+    const parsedTimeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs >= 0 ? timeoutMs : 900000;
     const now = new Date();
+    const expiresAt = parsedTimeout > 0 ? new Date(now.getTime() + parsedTimeout) : null;
 
     setActiveSessionCache(sessionToken, {
       status: 'active',
+      lastActiveAt: now.getTime(),
+      timeoutMsSnapshot: parsedTimeout,
       expiresAt: expiresAt ? expiresAt.getTime() : null,
       loginAt: now.getTime(),
-      cachedAt: Date.now(),
+      cachedAt: now.getTime(),
+      lastDbActiveUpdate: now.getTime(),
     });
 
     persistAuthSessionWithRetry(
@@ -353,6 +396,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
         device: clientInfo.device,
         loginAt: now,
         lastActiveAt: now,
+        timeoutMsSnapshot: parsedTimeout,
         expiresAt,
         status: 'active',
         logoutReason: null,
@@ -361,7 +405,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     );
 
     // Set secure HTTP-only cookie on response for maximum browser security
-    const cookieMaxAge = parsedMaxSession > 0 ? parsedMaxSession : (parsedTimeout > 0 ? parsedTimeout : 24 * 60 * 60 * 1000);
+    const cookieMaxAge = parsedTimeout > 0 ? parsedTimeout : 24 * 60 * 60 * 1000;
     res.cookie('tasksmanager_session_token', sessionToken, getSessionCookieOptions(cookieMaxAge));
 
     const passwordUpdatedAt = cachedUpdatedAt ? cachedUpdatedAt.toISOString() : null;
@@ -371,6 +415,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
       sessionToken,
       passwordUpdatedAt,
       loginAt: now.toISOString(),
+      timeoutMsSnapshot: parsedTimeout,
     });
   } catch (err) {
     next(err);
@@ -386,24 +431,54 @@ function resolveAuditLogoutTime(rawLogoutAt: unknown, loginAt: Date): Date {
   return new Date(nowMs);
 }
 
-export async function logoutSession(req: Request, res: Response, next: NextFunction) {
+function resolveLockMeta(rawReason: unknown): {
+  status: 'expired' | 'revoked' | 'logged_out';
+  logoutReason: string;
+  isTimeout: boolean;
+} {
+  if (rawReason === 'timeout' || rawReason === 'Session Timeout') {
+    return { status: 'expired', logoutReason: 'Session Timeout', isTimeout: true };
+  }
+  if (rawReason === 'password_changed' || rawReason === 'Password Changed') {
+    return { status: 'revoked', logoutReason: 'Password Changed', isTimeout: false };
+  }
+  return { status: 'logged_out', logoutReason: 'Manual Logout', isTimeout: false };
+}
+
+export async function lockSession(req: Request, res: Response, next: NextFunction) {
   try {
     const sessionToken = extractRequestToken(req);
-    const reason = (req.body?.reason || 'Manual Logout') as string;
+    const { status, logoutReason, isTimeout } = resolveLockMeta(req.body?.reason);
+    let finalLogoutAt: Date | null = null;
 
     if (sessionToken) {
       invalidateSessionCache(sessionToken);
       const session = await AuthSession.findOne({ sessionToken });
       if (session) {
-        // Keep the original timeout timestamp when transitioning from the Stage 1 timeout modal
-        const logoutAt =
-          session.status === 'expired' && session.logoutAt
-            ? session.logoutAt
-            : resolveAuditLogoutTime(req.body?.logoutAt, session.loginAt);
-        const durationSeconds = Math.max(0, Math.round((logoutAt.getTime() - session.loginAt.getTime()) / 1000));
-        session.status = 'logged_out';
-        session.logoutAt = logoutAt;
-        session.logoutReason = reason;
+        let candidateMs = resolveAuditLogoutTime(req.body?.logoutAt, session.loginAt).getTime();
+
+        if (isTimeout && typeof session.timeoutMsSnapshot === 'number' && session.timeoutMsSnapshot > 0) {
+          const lastActiveMs = session.lastActiveAt
+            ? session.lastActiveAt.getTime()
+            : session.loginAt.getTime();
+          const serverTimeoutAt = lastActiveMs + session.timeoutMsSnapshot;
+          candidateMs = Math.min(Date.now(), Math.max(session.loginAt.getTime(), serverTimeoutAt));
+        }
+
+        // Idempotent: preserve the earliest recorded lock timestamp
+        if (session.logoutAt) {
+          candidateMs = Math.min(session.logoutAt.getTime(), candidateMs);
+        }
+
+        finalLogoutAt = new Date(candidateMs);
+        const durationSeconds = Math.max(
+          0,
+          Math.round((finalLogoutAt.getTime() - session.loginAt.getTime()) / 1000)
+        );
+
+        session.status = session.logoutAt ? session.status : status;
+        session.logoutAt = finalLogoutAt;
+        session.logoutReason = session.logoutReason || logoutReason;
         session.durationSeconds = durationSeconds;
         await session.save();
       }
@@ -411,50 +486,12 @@ export async function logoutSession(req: Request, res: Response, next: NextFunct
 
     res.clearCookie('tasksmanager_session_token', getSessionCookieOptions());
 
-    res.json({ success: true, message: 'Logged out successfully' });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function sessionTimeout(req: Request, res: Response, next: NextFunction) {
-  try {
-    const sessionToken = extractRequestToken(req);
-
-    if (sessionToken) {
-      invalidateSessionCache(sessionToken);
-      const session = await AuthSession.findOne({ sessionToken });
-      if (session && session.status === 'active') {
-        const logoutAt = resolveAuditLogoutTime(req.body?.logoutAt, session.loginAt);
-        const durationSeconds = Math.max(0, Math.round((logoutAt.getTime() - session.loginAt.getTime()) / 1000));
-        session.status = 'expired';
-        session.logoutAt = logoutAt;
-        session.logoutReason = 'Session Timeout';
-        session.durationSeconds = durationSeconds;
-        await session.save();
-      }
-    }
-
-    res.clearCookie('tasksmanager_session_token', getSessionCookieOptions());
-
-    res.json({ success: true, message: 'Session expired recorded' });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function recordSessionActivity(req: Request, res: Response, next: NextFunction) {
-  try {
-    const sessionToken = extractRequestToken(req);
-
-    if (sessionToken) {
-      await AuthSession.updateOne(
-        { sessionToken, status: 'active' },
-        { $set: { lastActiveAt: new Date() } }
-      ).catch(() => {});
-    }
-
-    res.json({ ok: true });
+    res.json({
+      success: true,
+      message: 'Session locked',
+      logoutAt: finalLogoutAt ? finalLogoutAt.toISOString() : null,
+      reason: logoutReason,
+    });
   } catch (err) {
     next(err);
   }

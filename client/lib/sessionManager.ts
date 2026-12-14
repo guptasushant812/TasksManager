@@ -1,15 +1,25 @@
 export interface SecurityConfig {
   timeoutMs: number;
-  maxSessionMs: number;
+}
+
+export type LockReason = 'first_visit' | 'timeout' | 'manual' | 'password_changed';
+
+export interface StoredSession {
+  token: string;
+  loginAt: number;
+  lastActiveAt: number;
+  timeoutMsSnapshot: number;
+  passwordUpdatedAt?: string | null;
+  lockedAt?: number;
+  lockReason?: LockReason;
 }
 
 export interface SessionStatus {
   isLocked: boolean;
-  isTimedOut: boolean;
-  remainingInactivityMs: number;
-  remainingMaxSessionMs: number;
   remainingMs: number;
-  reason: 'timeout' | 'manual' | 'max_duration' | null;
+  reason: LockReason | null;
+  lockedAt?: number;
+  timeoutMs: number;
 }
 
 export interface TimeoutOption {
@@ -27,26 +37,33 @@ export const TIMEOUT_OPTIONS: TimeoutOption[] = [
 ];
 
 export const STORAGE_KEYS = {
-  APP_LOCKED: 'isAppLocked',
-  LAST_ACTIVE: 'lastActiveTime',
-  SESSION_EXPIRES: 'sessionExpiresAt',
-  LOGIN_TIME: 'sessionLoginTime',
-  LOCK_REASON: 'lockReason',
+  SESSION: 'tasksmanager_session',
   SECURITY_CONFIG: 'securityConfig',
-  SESSION_TOKEN: 'sessionAuthToken',
   LOCKED_RETURN_URL: 'lockedReturnUrl',
-  VISIT_ACTIVE: 'tasksmanager_visit_active',
-  PASSWORD_UPDATED_AT: 'sessionPasswordUpdatedAt',
-  TIMED_OUT_AT: 'sessionTimedOutAt',
 } as const;
 
-export const DEFAULT_TIMEOUT_MS = 900000; // 15 minutes
-export const TIMEOUT_GRACE_MS = 300000; // 5 minutes after inactivity timeout before full Password Gate
-export const DEFAULT_MAX_SESSION_MS = 3600000; // 1 hour
+const LEGACY_STORAGE_KEYS = [
+  'isAppLocked',
+  'lastActiveTime',
+  'sessionExpiresAt',
+  'sessionLoginTime',
+  'lockReason',
+  'sessionAuthToken',
+  'sessionPasswordUpdatedAt',
+  'sessionTimedOutAt',
+  'tasksmanager_visit_active',
+] as const;
+
+export const DEFAULT_TIMEOUT_MS = 900000;
 const BROADCAST_CHANNEL_NAME = 'tasksmanager_session_sync';
 
-export function getMaxAvailableTimeout(): number {
-  return Math.max(...TIMEOUT_OPTIONS.map((opt) => opt.value));
+function clearLegacyStorageKeys(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    for (const key of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch {}
 }
 
 export function formatTimeoutDuration(ms: number): string {
@@ -65,348 +82,263 @@ export function formatTimeoutDuration(ms: number): string {
 
 export function getSecurityConfig(): SecurityConfig {
   if (typeof window === 'undefined') {
-    return { timeoutMs: DEFAULT_TIMEOUT_MS, maxSessionMs: DEFAULT_MAX_SESSION_MS };
+    return { timeoutMs: DEFAULT_TIMEOUT_MS };
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SECURITY_CONFIG);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed.password) {
+      let dirty = false;
+      if ('password' in parsed) {
         delete parsed.password;
-        try {
-          localStorage.setItem(STORAGE_KEYS.SECURITY_CONFIG, JSON.stringify(parsed));
-        } catch {}
+        dirty = true;
+      }
+      if ('maxSessionMs' in parsed) {
+        delete parsed.maxSessionMs;
+        dirty = true;
       }
       const timeoutMs = Number(parsed.timeoutMs);
       const validTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs >= 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
-
-      let maxSessionMs: number;
-      if (validTimeoutMs === 0) {
-        maxSessionMs = 0; // Never mode applies across session limits
-      } else if (Number.isFinite(Number(parsed.maxSessionMs)) && Number(parsed.maxSessionMs) > 0) {
-        maxSessionMs = Number(parsed.maxSessionMs);
-      } else {
-        // Standard maximum session duration: 3x inactivity timeout (e.g. 10m -> 30m, 15m -> 45m/1h)
-        maxSessionMs = Math.max(validTimeoutMs * 3, getMaxAvailableTimeout());
+      if (dirty) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.SECURITY_CONFIG, JSON.stringify({ timeoutMs: validTimeoutMs }));
+        } catch {}
       }
-
-      return {
-        timeoutMs: validTimeoutMs,
-        maxSessionMs,
-      };
+      return { timeoutMs: validTimeoutMs };
     }
   } catch {}
-  return { timeoutMs: DEFAULT_TIMEOUT_MS, maxSessionMs: DEFAULT_MAX_SESSION_MS };
+  return { timeoutMs: DEFAULT_TIMEOUT_MS };
+}
+
+export function updateSecurityTimeout(timeoutMs: number): void {
+  if (typeof window === 'undefined') return;
+  const validTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs >= 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
+  try {
+    localStorage.setItem(STORAGE_KEYS.SECURITY_CONFIG, JSON.stringify({ timeoutMs: validTimeoutMs }));
+    const session = readSharedSession();
+    if (session && session.token) {
+      writeSharedSession({
+        ...session,
+        timeoutMsSnapshot: validTimeoutMs,
+      });
+    }
+  } catch {}
+  broadcastSessionEvent('activity');
+}
+
+export function readSharedSession(): StoredSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SESSION);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed as StoredSession;
+  } catch {
+    return null;
+  }
+}
+
+function writeSharedSession(session: StoredSession): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
+    clearLegacyStorageKeys();
+  } catch {}
+}
+
+export function getSessionToken(): string | null {
+  const session = readSharedSession();
+  return session?.token ? session.token : null;
+}
+
+export function getPasswordUpdatedAt(): string | null {
+  const session = readSharedSession();
+  return session?.passwordUpdatedAt || null;
+}
+
+export function clearPasswordUpdatedAt(): void {
+  const session = readSharedSession();
+  if (!session) return;
+  writeSharedSession({ ...session, passwordUpdatedAt: null });
 }
 
 export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus {
   if (isPublicRoute || typeof window === 'undefined') {
     return {
       isLocked: false,
-      isTimedOut: false,
-      remainingInactivityMs: Infinity,
-      remainingMaxSessionMs: Infinity,
       remainingMs: Infinity,
       reason: null,
+      timeoutMs: 0,
     };
   }
 
-  const rawLastActive = localStorage.getItem(STORAGE_KEYS.LAST_ACTIVE);
-  const rawLoginTime = localStorage.getItem(STORAGE_KEYS.LOGIN_TIME);
-  const rawExpiresAt = localStorage.getItem(STORAGE_KEYS.SESSION_EXPIRES);
-  const rawTimedOutAt = localStorage.getItem(STORAGE_KEYS.TIMED_OUT_AT);
-  const lockedFlag = localStorage.getItem(STORAGE_KEYS.APP_LOCKED);
-  const rawReason = localStorage.getItem(STORAGE_KEYS.LOCK_REASON);
-  const token = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
-
-  // Uninitialized session without prior activity or explicit unlocked flag defaults to main Password Gate
-  if (lockedFlag === null || (!rawLastActive && lockedFlag !== 'false') || (!token && lockedFlag !== 'false')) {
-    return {
-      isLocked: true,
-      isTimedOut: false,
-      remainingInactivityMs: 0,
-      remainingMaxSessionMs: 0,
-      remainingMs: 0,
-      reason: 'manual',
-    };
-  }
-
-  const now = Date.now();
   const { timeoutMs } = getSecurityConfig();
+  const session = readSharedSession();
 
-  const lastActive = rawLastActive ? parseInt(rawLastActive, 10) : NaN;
-  let loginTime = rawLoginTime ? parseInt(rawLoginTime, 10) : NaN;
-  if (isNaN(loginTime)) {
-    loginTime = !isNaN(lastActive) ? lastActive : now;
-    try {
-      localStorage.setItem(STORAGE_KEYS.LOGIN_TIME, loginTime.toString());
-    } catch {}
-  }
-
-  // Handle explicitly locked or timed out states
-  if (lockedFlag === 'true') {
-    if (rawReason === 'timeout') {
-      if (timeoutMs === 0) {
-        lockSession('max_duration');
-        return {
-          isLocked: true,
-          isTimedOut: false,
-          remainingInactivityMs: 0,
-          remainingMaxSessionMs: 0,
-          remainingMs: 0,
-          reason: 'max_duration',
-        };
-      }
-
-      const timedOutAt = rawTimedOutAt ? parseInt(rawTimedOutAt, 10) : NaN;
-      const inferredTimedOutAt = !isNaN(lastActive) ? lastActive + timeoutMs : NaN;
-      const effectiveTimedOutAt = !isNaN(timedOutAt)
-        ? (!isNaN(inferredTimedOutAt) ? Math.min(timedOutAt, inferredTimedOutAt) : timedOutAt)
-        : (!isNaN(inferredTimedOutAt) ? inferredTimedOutAt : now);
-
-      const graceExpiresAt = effectiveTimedOutAt + TIMEOUT_GRACE_MS;
-      const remainingGraceMs = Math.max(0, graceExpiresAt - now);
-
-      // Once the 5-minute post-timeout grace window has elapsed, require full Password Gate login
-      if (remainingGraceMs <= 0) {
-        lockSession('max_duration', undefined, effectiveTimedOutAt);
-        return {
-          isLocked: true,
-          isTimedOut: false,
-          remainingInactivityMs: 0,
-          remainingMaxSessionMs: 0,
-          remainingMs: 0,
-          reason: 'max_duration',
-        };
-      }
-
-      return {
-        isLocked: true,
-        isTimedOut: true,
-        remainingInactivityMs: 0,
-        remainingMaxSessionMs: remainingGraceMs,
-        remainingMs: remainingGraceMs,
-        reason: 'timeout',
-      };
-    }
-
-    // Main Password Gate
+  if (!session || !session.token) {
     return {
       isLocked: true,
-      isTimedOut: false,
-      remainingInactivityMs: 0,
-      remainingMaxSessionMs: 0,
       remainingMs: 0,
-      reason: rawReason === 'max_duration' ? 'max_duration' : 'manual',
+      reason: session?.lockReason || 'first_visit',
+      lockedAt: session?.lockedAt,
+      timeoutMs,
     };
   }
 
-  // "Never" timeout mode: active session never expires due to inactivity
   if (timeoutMs === 0) {
     return {
       isLocked: false,
-      isTimedOut: false,
-      remainingInactivityMs: Infinity,
-      remainingMaxSessionMs: Infinity,
       remainingMs: Infinity,
       reason: null,
+      timeoutMs: 0,
     };
   }
 
-  if (isNaN(lastActive)) {
+  const lastActiveAt = Number(session.lastActiveAt);
+  if (!Number.isFinite(lastActiveAt)) {
     return {
       isLocked: true,
-      isTimedOut: false,
-      remainingInactivityMs: 0,
-      remainingMaxSessionMs: 0,
       remainingMs: 0,
       reason: 'manual',
+      timeoutMs,
     };
   }
 
-  let expiresAt = rawExpiresAt ? parseInt(rawExpiresAt, 10) : NaN;
-  if (isNaN(expiresAt)) {
-    expiresAt = lastActive + timeoutMs;
-    try {
-      localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES, expiresAt.toString());
-    } catch {}
-  }
+  const lockAt = lastActiveAt + timeoutMs;
+  const now = Date.now();
 
-  const graceExpiresAt = expiresAt + TIMEOUT_GRACE_MS;
-
-  // Stage 2: If both inactivity timeout and the 5-minute grace window have passed, go straight to Password Gate
-  if (now >= graceExpiresAt || now - lastActive >= timeoutMs + TIMEOUT_GRACE_MS) {
-    const timedOutAt = Math.min(expiresAt, lastActive + timeoutMs);
-    lockSession('max_duration', undefined, timedOutAt);
+  if (now >= lockAt) {
+    lockSession('timeout', undefined, lockAt);
     return {
       isLocked: true,
-      isTimedOut: false,
-      remainingInactivityMs: 0,
-      remainingMaxSessionMs: 0,
       remainingMs: 0,
-      reason: 'max_duration',
-    };
-  }
-
-  // Stage 1: Inactivity timeout reached, within the 5-minute grace window
-  if (now >= expiresAt || now - lastActive >= timeoutMs) {
-    const timedOutAt = Math.min(expiresAt, lastActive + timeoutMs);
-    lockSession('timeout', undefined, timedOutAt);
-    const remainingGraceMs = Math.max(0, timedOutAt + TIMEOUT_GRACE_MS - now);
-    return {
-      isLocked: true,
-      isTimedOut: true,
-      remainingInactivityMs: 0,
-      remainingMaxSessionMs: remainingGraceMs,
-      remainingMs: remainingGraceMs,
       reason: 'timeout',
+      lockedAt: lockAt,
+      timeoutMs,
     };
   }
-
-  const remainingInactivityMs = Math.max(0, expiresAt - now);
-  const remainingGraceMs = Math.max(0, graceExpiresAt - now);
 
   return {
     isLocked: false,
-    isTimedOut: false,
-    remainingInactivityMs,
-    remainingMaxSessionMs: remainingGraceMs,
-    remainingMs: remainingInactivityMs,
+    remainingMs: Math.max(0, lockAt - now),
     reason: null,
+    timeoutMs,
   };
 }
 
-export function persistActivityTimestamps(now: number = Date.now()): void {
+export function recordRealActivity(now: number = Date.now()): void {
   if (typeof window === 'undefined') return;
-  try {
-    const lockedFlag = localStorage.getItem(STORAGE_KEYS.APP_LOCKED);
-    if (lockedFlag === 'true') return;
+  const session = readSharedSession();
+  if (!session || !session.token) return;
 
-    const { timeoutMs } = getSecurityConfig();
-    const expiresAt = timeoutMs > 0 ? now + timeoutMs : Infinity;
-    localStorage.setItem(STORAGE_KEYS.LAST_ACTIVE, now.toString());
-    localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES, expiresAt.toString());
-  } catch {}
+  const nextLastActiveAt = Math.max(session.lastActiveAt || 0, now);
+  writeSharedSession({
+    ...session,
+    lastActiveAt: nextLastActiveAt,
+  });
+  broadcastSessionEvent('activity');
+}
+
+function resolveApiBase(): string {
+  const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const isLocalApi = Boolean(rawApiUrl && (rawApiUrl.includes('localhost') || rawApiUrl.includes('127.0.0.1')));
+  return rawApiUrl && !isLocalApi && (rawApiUrl.startsWith('http://') || rawApiUrl.startsWith('https://'))
+    ? rawApiUrl.replace(/\/+$/, '').replace(/\/api$/, '')
+    : '';
 }
 
 export function lockSession(
-  reason: 'timeout' | 'manual' | 'max_duration',
+  reason: 'timeout' | 'manual' | 'password_changed',
   returnUrl?: string,
-  timedOutAt?: number
+  lockedAt?: number
 ): void {
   if (typeof window === 'undefined') return;
-  const alreadyLocked = localStorage.getItem(STORAGE_KEYS.APP_LOCKED) === 'true';
-  const currentReason = localStorage.getItem(STORAGE_KEYS.LOCK_REASON);
-  if (alreadyLocked && (currentReason === reason || (reason === 'timeout' && currentReason === 'max_duration'))) {
+
+  const session = readSharedSession();
+  const token = session?.token || null;
+
+  // Idempotent: if already locked without an active token, only update returnUrl if needed
+  if (!token && session?.lockReason) {
+    try {
+      if (returnUrl && returnUrl !== '/' && !sessionStorage.getItem(STORAGE_KEYS.LOCKED_RETURN_URL)) {
+        sessionStorage.setItem(STORAGE_KEYS.LOCKED_RETURN_URL, returnUrl);
+      }
+    } catch {}
     return;
   }
 
-  const token = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
-  const storedTimedOutAt = localStorage.getItem(STORAGE_KEYS.TIMED_OUT_AT);
-  const parsedStoredTimedOutAt = storedTimedOutAt ? parseInt(storedTimedOutAt, 10) : NaN;
-  const effectiveTimedOutAt =
-    typeof timedOutAt === 'number' && Number.isFinite(timedOutAt)
-      ? timedOutAt
-      : !isNaN(parsedStoredTimedOutAt)
-        ? parsedStoredTimedOutAt
-        : undefined;
+  const candidateLockedAt =
+    typeof lockedAt === 'number' && Number.isFinite(lockedAt) ? lockedAt : Date.now();
+  const finalLockedAt = Math.min(session?.lockedAt ?? Infinity, candidateLockedAt);
+
+  writeSharedSession({
+    token: '',
+    loginAt: session?.loginAt || 0,
+    lastActiveAt: session?.lastActiveAt || 0,
+    timeoutMsSnapshot: session?.timeoutMsSnapshot ?? getSecurityConfig().timeoutMs,
+    passwordUpdatedAt: null,
+    lockedAt: finalLockedAt,
+    lockReason: reason,
+  });
 
   try {
-    localStorage.setItem(STORAGE_KEYS.APP_LOCKED, 'true');
-    localStorage.setItem(STORAGE_KEYS.LOCK_REASON, reason);
-
-    if (reason === 'timeout') {
-      localStorage.setItem(STORAGE_KEYS.TIMED_OUT_AT, (effectiveTimedOutAt ?? Date.now()).toString());
-    }
-
-    if (reason === 'manual' || reason === 'max_duration') {
-      localStorage.removeItem(STORAGE_KEYS.SESSION_TOKEN);
-      localStorage.removeItem(STORAGE_KEYS.PASSWORD_UPDATED_AT);
-      localStorage.removeItem(STORAGE_KEYS.LOGIN_TIME);
-      localStorage.removeItem(STORAGE_KEYS.TIMED_OUT_AT);
-    }
-
     if (returnUrl && returnUrl !== '/' && !sessionStorage.getItem(STORAGE_KEYS.LOCKED_RETURN_URL)) {
       sessionStorage.setItem(STORAGE_KEYS.LOCKED_RETURN_URL, returnUrl);
     }
   } catch {}
 
-  // Notify backend in background for audit tracking
-  try {
-    const endpoint = reason === 'timeout'
-      ? '/api/settings/session-timeout'
-      : '/api/settings/logout';
+  if (token) {
+    try {
+      const fullEndpoint = `${resolveApiBase()}/api/settings/session/lock`;
+      const payload = JSON.stringify({
+        sessionToken: token,
+        reason,
+        logoutAt: finalLockedAt,
+      });
 
-    const reasonLabel = reason === 'timeout'
-      ? 'Session Timeout'
-      : reason === 'max_duration'
-        ? 'Maximum Session Duration Reached'
-        : 'Manual Logout';
+      if (navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        navigator.sendBeacon(fullEndpoint, blob);
+      } else {
+        fetch(fullEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-session-token': token,
+          },
+          credentials: 'include',
+          body: payload,
+        }).catch(() => {});
+      }
+    } catch {}
+  }
 
-    const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
-    const isLocalApi = Boolean(rawApiUrl && (rawApiUrl.includes('localhost') || rawApiUrl.includes('127.0.0.1')));
-    const apiBase =
-      rawApiUrl && !isLocalApi && (rawApiUrl.startsWith('http://') || rawApiUrl.startsWith('https://'))
-        ? rawApiUrl.replace(/\/+$/, '').replace(/\/api$/, '')
-        : '';
-    const fullEndpoint = `${apiBase}${endpoint}`;
-
-    const payload = JSON.stringify({
-      sessionToken: token,
-      reason: reasonLabel,
-      ...(effectiveTimedOutAt !== undefined ? { logoutAt: effectiveTimedOutAt } : {}),
-    });
-
-    if (navigator.sendBeacon) {
-      const blob = new Blob([payload], { type: 'application/json' });
-      navigator.sendBeacon(fullEndpoint, blob);
-    } else {
-      fetch(fullEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'x-session-token': token } : {}),
-        },
-        credentials: 'include',
-        body: payload,
-      }).catch(() => {});
-    }
-  } catch {}
-
-  broadcastSessionEvent(reason === 'timeout' ? 'timeout' : 'lock');
+  broadcastSessionEvent('lock');
 }
 
 export function unlockSession(
   passwordUpdatedAt?: string | null,
-  customToken?: string | null,
-  isResume: boolean = false
+  customToken?: string | null
 ): string {
   if (typeof window === 'undefined') return '';
   const now = Date.now();
   const { timeoutMs } = getSecurityConfig();
-  const expiresAt = timeoutMs > 0 ? now + timeoutMs : Infinity;
-  const token = customToken || localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN) || '';
+  const token = customToken || '';
 
-  try {
-    localStorage.setItem(STORAGE_KEYS.APP_LOCKED, 'false');
-    localStorage.setItem(STORAGE_KEYS.LOCK_REASON, '');
-    localStorage.removeItem(STORAGE_KEYS.TIMED_OUT_AT);
-    localStorage.setItem(STORAGE_KEYS.LAST_ACTIVE, now.toString());
-    localStorage.setItem(STORAGE_KEYS.SESSION_EXPIRES, expiresAt.toString());
-    localStorage.setItem(STORAGE_KEYS.SESSION_TOKEN, token);
-
-    localStorage.setItem(STORAGE_KEYS.LOGIN_TIME, now.toString());
-
-    if (passwordUpdatedAt) {
-      localStorage.setItem(STORAGE_KEYS.PASSWORD_UPDATED_AT, passwordUpdatedAt);
-    }
-  } catch {}
+  writeSharedSession({
+    token,
+    loginAt: now,
+    lastActiveAt: now,
+    timeoutMsSnapshot: timeoutMs,
+    passwordUpdatedAt: passwordUpdatedAt || null,
+  });
 
   broadcastSessionEvent('unlock');
   return token;
 }
 
-export function broadcastSessionEvent(type: 'lock' | 'unlock' | 'activity' | 'timeout'): void {
+export function broadcastSessionEvent(type: 'lock' | 'unlock' | 'activity'): void {
   if (typeof window === 'undefined') return;
   try {
     if ('BroadcastChannel' in window) {
@@ -435,16 +367,7 @@ export function subscribeToSessionEvents(onEvent: (type: string) => void): () =>
 
   const handleStorage = (event: StorageEvent) => {
     const key = event.key;
-    if (
-      !key ||
-      key === STORAGE_KEYS.APP_LOCKED ||
-      key === STORAGE_KEYS.SESSION_EXPIRES ||
-      key === STORAGE_KEYS.LOGIN_TIME ||
-      key === STORAGE_KEYS.LOCK_REASON ||
-      key === STORAGE_KEYS.SECURITY_CONFIG ||
-      key === STORAGE_KEYS.LAST_ACTIVE ||
-      key === STORAGE_KEYS.TIMED_OUT_AT
-    ) {
+    if (!key || key === STORAGE_KEYS.SESSION || key === STORAGE_KEYS.SECURITY_CONFIG) {
       onEvent('storage');
     }
   };

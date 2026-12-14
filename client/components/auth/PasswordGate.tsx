@@ -5,13 +5,15 @@ import { usePathname, useRouter } from 'next/navigation';
 import { apiFetch, warmUpBackend } from '@/lib/api';
 import {
   getSessionStatus,
-  persistActivityTimestamps,
+  recordRealActivity,
   lockSession,
   unlockSession,
   subscribeToSessionEvents,
   getSecurityConfig,
   STORAGE_KEYS,
   formatTimeoutDuration,
+  LockReason,
+  readSharedSession,
 } from '@/lib/sessionManager';
 
 const isPublicPath = (path?: string | null): boolean => {
@@ -27,37 +29,76 @@ const isPublicPath = (path?: string | null): boolean => {
 
 type AuthState = 'initializing' | 'unlocked' | 'locked';
 
+const TIMEOUT_CHECK_MS = 15_000;
+const PRE_LOCK_WARNING_MS = 60_000;
+const BACKOFF_STORAGE_KEY = 'tasksmanager_passcode_backoff';
+
+function getLockCopy(reason: LockReason, timeoutMs: number): {
+  title: string;
+  subtitle: string;
+  isTimeout: boolean;
+} {
+  switch (reason) {
+    case 'timeout':
+      return {
+        title: 'Workspace Locked',
+        subtitle: `Locked after ${formatTimeoutDuration(timeoutMs)} of inactivity. Enter passcode to continue.`,
+        isTimeout: true,
+      };
+    case 'manual':
+      return {
+        title: 'Workspace Locked',
+        subtitle: 'You locked this workspace.',
+        isTimeout: false,
+      };
+    case 'password_changed':
+      return {
+        title: 'Passcode Updated',
+        subtitle: 'Enter your new passcode.',
+        isTimeout: false,
+      };
+    case 'first_visit':
+    default:
+      return {
+        title: 'Secure Workspace',
+        subtitle: 'Enter your passcode to unlock TasksManager.',
+        isTimeout: false,
+      };
+  }
+}
+
 export default function PasswordGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const isPublic = isPublicPath(pathname) || (typeof window !== 'undefined' && isPublicPath(window.location.pathname));
+  const isPublic =
+    isPublicPath(pathname) ||
+    (typeof window !== 'undefined' && isPublicPath(window.location.pathname));
 
   const [authState, setAuthState] = useState<AuthState>(() => (isPublic ? 'unlocked' : 'initializing'));
-  const [isTimedOut, setIsTimedOut] = useState(false);
+  const [lockReason, setLockReason] = useState<LockReason>('first_visit');
+  const [showPreLockWarning, setShowPreLockWarning] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('Incorrect passcode. Please try again.');
+  const [errorMessage, setErrorMessage] = useState('Incorrect passcode. Try again.');
   const [showPassword, setShowPassword] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [shake, setShake] = useState(false);
   const [isTextSecuritySupported, setIsTextSecuritySupported] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [backoffUntil, setBackoffUntil] = useState(0);
+  const [backoffRemainingSec, setBackoffRemainingSec] = useState(0);
 
   const authStateRef = useRef<AuthState>(authState);
   authStateRef.current = authState;
-  const isTimedOutRef = useRef<boolean>(isTimedOut);
-  isTimedOutRef.current = isTimedOut;
 
   const effectiveLocked = !isPublic && authState === 'locked';
-  const effectiveTimedOut = effectiveLocked && isTimedOut;
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const timeoutInputRef = useRef<HTMLInputElement>(null);
   const timeoutTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const maxDurationTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
   const checkSyncStateRef = useRef<() => void>(() => {});
   const lastThrottleRef = useRef<number>(0);
-  const lastStorageWriteRef = useRef<number>(0);
 
   const saveCurrentReturnUrl = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -67,56 +108,67 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const clearTimers = useCallback(() => {
+    if (timeoutTimerRef.current) {
+      clearTimeout(timeoutTimerRef.current);
+      timeoutTimerRef.current = null;
+    }
+    if (warningTimerRef.current) {
+      clearTimeout(warningTimerRef.current);
+      warningTimerRef.current = null;
+    }
+  }, []);
+
   const triggerSessionTimeout = useCallback(() => {
-    if (timeoutTimerRef.current) {
-      clearTimeout(timeoutTimerRef.current);
-      timeoutTimerRef.current = null;
-    }
+    clearTimers();
+    setShowPreLockWarning(false);
     saveCurrentReturnUrl();
-    lockSession('timeout');
+    const session = readSharedSession();
+    const { timeoutMs } = getSecurityConfig();
+    const lockedAt =
+      session?.lastActiveAt && timeoutMs > 0
+        ? session.lastActiveAt + timeoutMs
+        : Date.now();
+    lockSession('timeout', undefined, lockedAt);
     checkSyncStateRef.current();
-  }, [saveCurrentReturnUrl]);
+  }, [clearTimers, saveCurrentReturnUrl]);
 
-  const triggerMaxSessionExpiration = useCallback(() => {
-    if (timeoutTimerRef.current) {
-      clearTimeout(timeoutTimerRef.current);
-      timeoutTimerRef.current = null;
-    }
-    if (maxDurationTimerRef.current) {
-      clearTimeout(maxDurationTimerRef.current);
-      maxDurationTimerRef.current = null;
-    }
-    saveCurrentReturnUrl();
-    lockSession('max_duration');
-    checkSyncStateRef.current();
-  }, [saveCurrentReturnUrl]);
+  const scheduleTimers = useCallback(
+    (remainingMs: number, timeoutMs: number) => {
+      clearTimers();
+      if (timeoutMs <= 0 || !Number.isFinite(remainingMs)) {
+        setShowPreLockWarning(false);
+        return;
+      }
 
-  const scheduleTimeout = useCallback((inactivityDelayMs: number, maxSessionDelayMs: number) => {
-    if (timeoutTimerRef.current) {
-      clearTimeout(timeoutTimerRef.current);
-      timeoutTimerRef.current = null;
-    }
-    if (maxDurationTimerRef.current) {
-      clearTimeout(maxDurationTimerRef.current);
-      maxDurationTimerRef.current = null;
-    }
+      if (remainingMs <= 0) {
+        triggerSessionTimeout();
+        return;
+      }
 
-    if (inactivityDelayMs > 0 && Number.isFinite(inactivityDelayMs)) {
       timeoutTimerRef.current = setTimeout(() => {
         triggerSessionTimeout();
-      }, inactivityDelayMs);
-    }
+      }, remainingMs);
 
-    if (maxSessionDelayMs > 0 && Number.isFinite(maxSessionDelayMs)) {
-      maxDurationTimerRef.current = setTimeout(() => {
-        triggerMaxSessionExpiration();
-      }, maxSessionDelayMs);
-    }
-  }, [triggerSessionTimeout, triggerMaxSessionExpiration]);
+      if (timeoutMs > PRE_LOCK_WARNING_MS) {
+        if (remainingMs <= PRE_LOCK_WARNING_MS) {
+          setShowPreLockWarning(true);
+        } else {
+          setShowPreLockWarning(false);
+          warningTimerRef.current = setTimeout(() => {
+            setShowPreLockWarning(true);
+          }, remainingMs - PRE_LOCK_WARNING_MS);
+        }
+      } else {
+        setShowPreLockWarning(false);
+      }
+    },
+    [clearTimers, triggerSessionTimeout]
+  );
 
   const checkSyncState = useCallback(() => {
     if (isPublic) {
-      setIsTimedOut(false);
+      setShowPreLockWarning(false);
       setAuthState('unlocked');
       return;
     }
@@ -126,87 +178,74 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
       if (status.isLocked) {
         saveCurrentReturnUrl();
-        setIsTimedOut(status.isTimedOut);
+        clearTimers();
+        setShowPreLockWarning(false);
+        setLockReason(status.reason || 'first_visit');
         setAuthState('locked');
-
-        if (timeoutTimerRef.current) {
-          clearTimeout(timeoutTimerRef.current);
-          timeoutTimerRef.current = null;
-        }
-
-        // If in Session Timeout stage, continue countdown toward maximum session expiration
-        if (status.isTimedOut && status.remainingMaxSessionMs > 0 && Number.isFinite(status.remainingMaxSessionMs)) {
-          if (maxDurationTimerRef.current) {
-            clearTimeout(maxDurationTimerRef.current);
-          }
-          maxDurationTimerRef.current = setTimeout(() => {
-            triggerMaxSessionExpiration();
-          }, status.remainingMaxSessionMs);
-        } else if (maxDurationTimerRef.current) {
-          clearTimeout(maxDurationTimerRef.current);
-          maxDurationTimerRef.current = null;
-        }
         return;
       }
 
-      setIsTimedOut(false);
       setAuthState('unlocked');
-      scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
+      scheduleTimers(status.remainingMs, status.timeoutMs);
     } catch {
-      // Fail closed if storage access throws during initialization
-      setIsTimedOut(false);
+      clearTimers();
+      setShowPreLockWarning(false);
+      setLockReason('first_visit');
       setAuthState('locked');
     }
-  }, [isPublic, saveCurrentReturnUrl, scheduleTimeout, triggerMaxSessionExpiration]);
+  }, [isPublic, saveCurrentReturnUrl, clearTimers, scheduleTimers]);
 
   checkSyncStateRef.current = checkSyncState;
 
   const handleUserActivity = useCallback(() => {
-    if (authStateRef.current !== 'unlocked' || isTimedOutRef.current) return;
+    if (authStateRef.current !== 'unlocked') return;
 
-    const { timeoutMs, maxSessionMs } = getSecurityConfig();
-    if (timeoutMs === 0 && maxSessionMs === 0) return;
+    const { timeoutMs } = getSecurityConfig();
+    if (timeoutMs === 0) return;
 
     const now = Date.now();
     if (now - lastThrottleRef.current < 1500) return;
     lastThrottleRef.current = now;
 
-    // Persist activity to storage throttled to avoid layout thrashing
-    if (now - lastStorageWriteRef.current > 3000) {
-      persistActivityTimestamps(now);
-      lastStorageWriteRef.current = now;
-    }
+    setShowPreLockWarning(false);
+    recordRealActivity(now);
 
     const status = getSessionStatus(false);
     if (!status.isLocked) {
-      scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
+      scheduleTimers(status.remainingMs, status.timeoutMs);
+    } else {
+      checkSyncStateRef.current();
     }
-  }, [scheduleTimeout]);
+  }, [scheduleTimers]);
 
   useEffect(() => {
     setIsTextSecuritySupported(
       typeof window !== 'undefined' &&
-      ('WebkitTextSecurity' in document.documentElement.style ||
-        Boolean(window.CSS && CSS.supports('-webkit-text-security', 'disc')))
+        ('WebkitTextSecurity' in document.documentElement.style ||
+          Boolean(window.CSS && CSS.supports('-webkit-text-security', 'disc')))
     );
 
+    if (typeof window !== 'undefined') {
+      try {
+        const rawBackoff = sessionStorage.getItem(BACKOFF_STORAGE_KEY);
+        if (rawBackoff) {
+          const parsed = JSON.parse(rawBackoff);
+          if (typeof parsed.failedAttempts === 'number') setFailedAttempts(parsed.failedAttempts);
+          if (typeof parsed.backoffUntil === 'number' && parsed.backoffUntil > Date.now()) {
+            setBackoffUntil(parsed.backoffUntil);
+          }
+        }
+      } catch {}
+    }
+
     if (isPublic) {
-      setIsTimedOut(false);
       setAuthState('unlocked');
       return;
     }
 
     checkSyncState();
 
-    const activityEvents = [
-      'mousemove',
-      'mousedown',
-      'keydown',
-      'wheel',
-      'scroll',
-      'touchstart',
-    ];
-
+    const activityEvents = ['mousemove', 'mousedown', 'keydown', 'wheel', 'scroll', 'touchstart'];
     activityEvents.forEach((ev) => {
       window.addEventListener(ev, handleUserActivity, { passive: true });
     });
@@ -215,46 +254,52 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       checkSyncState();
     });
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        checkSyncState();
-      } else if (authStateRef.current === 'unlocked' && !isPublic) {
-        persistActivityTimestamps(Date.now());
-      }
-    };
+    const intervalId = setInterval(() => {
+      checkSyncState();
+    }, TIMEOUT_CHECK_MS);
 
-    const onPageHide = () => {
-      if (authStateRef.current === 'unlocked' && !isPublic) {
-        persistActivityTimestamps(Date.now());
-      }
-    };
-
-    const onFocus = () => {
+    const onVisibilityOrFocus = () => {
       checkSyncState();
     };
 
-    window.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('pageshow', checkSyncState);
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('pagehide', onVisibilityOrFocus);
+    window.addEventListener('pageshow', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
 
     return () => {
-      if (timeoutTimerRef.current) {
-        clearTimeout(timeoutTimerRef.current);
-      }
-      if (maxDurationTimerRef.current) {
-        clearTimeout(maxDurationTimerRef.current);
-      }
+      clearTimers();
+      clearInterval(intervalId);
       activityEvents.forEach((ev) => {
         window.removeEventListener(ev, handleUserActivity);
       });
       unsubscribeEvents();
-      window.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('pageshow', checkSyncState);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('pagehide', onVisibilityOrFocus);
+      window.removeEventListener('pageshow', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
     };
-  }, [isPublic, handleUserActivity, checkSyncState]);
+  }, [isPublic, handleUserActivity, checkSyncState, clearTimers]);
+
+  useEffect(() => {
+    if (backoffUntil <= Date.now()) {
+      setBackoffRemainingSec(0);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const remaining = Math.ceil((backoffUntil - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setBackoffRemainingSec(0);
+      } else {
+        setBackoffRemainingSec(remaining);
+      }
+    };
+
+    updateRemaining();
+    const timer = setInterval(updateRemaining, 500);
+    return () => clearInterval(timer);
+  }, [backoffUntil]);
 
   useEffect(() => {
     if (effectiveLocked && !isPublic) {
@@ -271,16 +316,12 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     if (!effectiveLocked || isPublic) return;
 
     const timer = setTimeout(() => {
-      const activeInput = effectiveTimedOut ? timeoutInputRef.current : inputRef.current;
-      if (activeInput) {
-        activeInput.focus();
-      }
+      inputRef.current?.focus();
     }, 50);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const activeInput = effectiveTimedOut ? timeoutInputRef.current : inputRef.current;
+      const activeInput = inputRef.current;
 
-      // 1. Ctrl + A (or Cmd + A): Select ONLY the passcode input box text
       if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
         if (activeInput) {
           e.preventDefault();
@@ -290,23 +331,17 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         return;
       }
 
-      // 2. Escape: Clear the passcode input box and keep focus
       if (e.key === 'Escape') {
         e.preventDefault();
         setPassword('');
         setError(false);
-        if (activeInput) {
-          activeInput.focus();
-        }
+        activeInput?.focus();
         return;
       }
 
-      // 3. Enter: Trigger unlock if not already focused on submit button or input
-      if (e.key === 'Enter') {
-        if (document.activeElement !== activeInput) {
-          e.preventDefault();
-          handlePasswordSubmit();
-        }
+      if (e.key === 'Enter' && document.activeElement !== activeInput) {
+        e.preventDefault();
+        handlePasswordSubmit();
       }
     };
 
@@ -315,7 +350,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [effectiveLocked, effectiveTimedOut, isPublic]);
+  }, [effectiveLocked, isPublic]);
 
   useEffect(() => {
     if (effectiveLocked || isPublic) return;
@@ -339,7 +374,6 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
             selection?.addRange(range);
             return;
           }
-          // Prevent accidental whole-page selection of navigation, scope filters, and chrome
           e.preventDefault();
         }
       }
@@ -353,25 +387,21 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
   const handleUnlockSuccess = (
     passwordUpdatedAt?: string | null,
-    sessionToken?: string | null,
-    isResume: boolean = false
+    sessionToken?: string | null
   ) => {
     setIsUnlocking(true);
     setError(false);
+    setFailedAttempts(0);
+    setBackoffUntil(0);
+    setBackoffRemainingSec(0);
+    try {
+      sessionStorage.removeItem(BACKOFF_STORAGE_KEY);
+    } catch {}
 
-    unlockSession(passwordUpdatedAt, sessionToken, isResume);
-
-    if (timeoutTimerRef.current) {
-      clearTimeout(timeoutTimerRef.current);
-      timeoutTimerRef.current = null;
-    }
-    if (maxDurationTimerRef.current) {
-      clearTimeout(maxDurationTimerRef.current);
-      maxDurationTimerRef.current = null;
-    }
+    unlockSession(passwordUpdatedAt, sessionToken);
 
     const status = getSessionStatus(false);
-    scheduleTimeout(status.remainingInactivityMs, status.remainingMaxSessionMs);
+    scheduleTimers(status.remainingMs, status.timeoutMs);
 
     if (typeof window !== 'undefined') {
       const returnUrl = sessionStorage.getItem(STORAGE_KEYS.LOCKED_RETURN_URL);
@@ -387,7 +417,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
     setTimeout(() => {
       setAuthState('unlocked');
-      setIsTimedOut(false);
+      setShowPreLockWarning(false);
       setIsUnlocking(false);
       setPassword('');
     }, 220);
@@ -397,32 +427,53 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     warmUpBackend();
   }, []);
 
-  const triggerErrorFeedback = useCallback((customMsg?: string) => {
+  const triggerErrorFeedback = useCallback((customMsg?: string, recordClientBackoff: boolean = false) => {
     setError(true);
-    setErrorMessage(customMsg || 'Incorrect passcode. Please try again.');
+    setErrorMessage(customMsg || 'Incorrect passcode. Try again.');
     setShake(true);
     setTimeout(() => setShake(false), 380);
 
+    if (recordClientBackoff) {
+      setFailedAttempts((prev) => {
+        const nextAttempts = prev + 1;
+        let nextBackoffUntil = 0;
+        if (nextAttempts >= 3) {
+          const delaySec = Math.min(30, 3 * Math.pow(2, nextAttempts - 3));
+          nextBackoffUntil = Date.now() + delaySec * 1000;
+          setBackoffUntil(nextBackoffUntil);
+        }
+        try {
+          sessionStorage.setItem(
+            BACKOFF_STORAGE_KEY,
+            JSON.stringify({ failedAttempts: nextAttempts, backoffUntil: nextBackoffUntil })
+          );
+        } catch {}
+        return nextAttempts;
+      });
+    }
+
     setTimeout(() => {
-      const activeInput = effectiveTimedOut ? timeoutInputRef.current : inputRef.current;
-      if (activeInput) {
-        activeInput.focus();
-        activeInput.select();
-      }
+      inputRef.current?.focus();
+      inputRef.current?.select();
     }, 40);
-  }, [effectiveTimedOut]);
+  }, []);
 
   const handlePasswordSubmit = async (e?: React.FormEvent | React.SyntheticEvent) => {
     if (e && e.preventDefault) e.preventDefault();
     const trimmed = password.trim();
     if (!trimmed || isVerifying || isUnlocking) return;
 
-    const isResume = effectiveTimedOut;
+    if (backoffUntil > Date.now()) {
+      const secs = Math.ceil((backoffUntil - Date.now()) / 1000);
+      triggerErrorFeedback(`Too many incorrect attempts. Try again in ${secs}s.`);
+      return;
+    }
+
     setError(false);
     setIsVerifying(true);
 
     try {
-      const { timeoutMs, maxSessionMs } = getSecurityConfig();
+      const { timeoutMs } = getSecurityConfig();
       const res = await apiFetch<{
         valid: boolean;
         sessionToken?: string;
@@ -432,25 +483,22 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         remainingSeconds?: number;
       }>('/api/settings/verify-password', {
         method: 'POST',
-        body: { password: trimmed, timeoutMs, maxSessionMs },
+        body: { password: trimmed, timeoutMs },
       });
 
       if (res.valid) {
-        handleUnlockSuccess(res.passwordUpdatedAt || null, res.sessionToken || null, isResume);
+        handleUnlockSuccess(res.passwordUpdatedAt || null, res.sessionToken || null);
       } else {
-        triggerErrorFeedback(res.error || 'Incorrect passcode. Please try again.');
+        triggerErrorFeedback(res.error || 'Incorrect passcode. Try again.', true);
       }
     } catch (err: any) {
       const msg = err?.message || 'Verification failed. Please try again.';
-      triggerErrorFeedback(msg);
+      triggerErrorFeedback(msg, true);
     } finally {
       setIsVerifying(false);
       setTimeout(() => {
-        const activeInput = effectiveTimedOut ? timeoutInputRef.current : inputRef.current;
-        if (activeInput) {
-          activeInput.focus();
-          activeInput.select();
-        }
+        inputRef.current?.focus();
+        inputRef.current?.select();
       }, 50);
     }
   };
@@ -468,10 +516,9 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     );
   }
 
-  const configuredPeriodText =
-    effectiveLocked && effectiveTimedOut
-      ? formatTimeoutDuration(getSecurityConfig().timeoutMs)
-      : '';
+  const { timeoutMs } = getSecurityConfig();
+  const copy = getLockCopy(lockReason, timeoutMs);
+  const isBackoffActive = backoffRemainingSec > 0;
 
   return (
     <>
@@ -489,217 +536,47 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Session Timeout Modal */}
-      {effectiveLocked && effectiveTimedOut && (
+      {!effectiveLocked && showPreLockWarning && (
         <div
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="session-timeout-title"
+          role="status"
+          aria-live="polite"
+          data-testid="pre-lock-warning"
           style={{
             position: 'fixed',
-            inset: 0,
-            zIndex: 999999,
-            background: 'rgba(0, 0, 0, 0.72)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
+            bottom: 20,
+            right: 20,
+            zIndex: 99998,
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
-            opacity: isUnlocking ? 0 : 1,
-            transform: isUnlocking ? 'scale(0.98)' : 'scale(1)',
-            transition: 'opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
-            pointerEvents: isUnlocking ? 'none' : 'auto',
-            userSelect: 'none',
-            WebkitUserSelect: 'none',
+            gap: 10,
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--high)',
+            boxShadow: 'var(--shadow-taste-lg)',
+            color: 'var(--text-primary)',
+            fontSize: 13,
+            fontWeight: 600,
           }}
         >
-          <div
-            className={`card animate-slide-up ${shake ? 'animate-shake' : ''}`}
-            onCopy={(e: React.ClipboardEvent<HTMLDivElement>) => {
-              if (document.activeElement !== timeoutInputRef.current) {
-                e.preventDefault();
-              }
-            }}
-            style={{
-              width: '100%',
-              maxWidth: 420,
-              padding: '36px 30px',
-              borderRadius: '16px',
-              boxShadow: 'var(--shadow-taste-lg)',
-              border: '1px solid var(--border)',
-              background: 'var(--bg-surface)',
-              position: 'relative',
-              overflow: 'hidden',
-              userSelect: 'none',
-              WebkitUserSelect: 'none',
-            }}
+          <Clock size={16} style={{ color: 'var(--high)', flexShrink: 0 }} />
+          <span>Workspace will lock in 1 minute.</span>
+          <button
+            type="button"
+            onClick={handleUserActivity}
+            className="btn btn-secondary"
+            style={{ padding: '4px 10px', fontSize: 12, borderRadius: '6px' }}
           >
-            <div
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                height: 2,
-                background: 'var(--accent-gradient)',
-              }}
-            />
-
-            <div style={{ textAlign: 'center', marginBottom: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', userSelect: 'none', WebkitUserSelect: 'none' }}>
-              <div
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: '14px',
-                  background: 'var(--high-bg)',
-                  border: '1px solid var(--high)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--high)',
-                  marginBottom: 16,
-                  boxShadow: '0 2px 10px rgba(239, 68, 68, 0.12)',
-                }}
-              >
-                <Clock size={24} />
-              </div>
-
-              <h2
-                id="session-timeout-title"
-                style={{
-                  fontSize: 21,
-                  fontWeight: 750,
-                  letterSpacing: '-0.02em',
-                  marginBottom: 8,
-                  color: 'var(--text-primary)',
-                  userSelect: 'none',
-                  WebkitUserSelect: 'none',
-                }}
-              >
-                Session Timed Out
-              </h2>
-              <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: 0, lineHeight: 1.5, maxWidth: 340, userSelect: 'none', WebkitUserSelect: 'none' }}>
-                You have been inactive for <strong style={{ color: 'var(--text-primary)', fontWeight: 650 }}>{configuredPeriodText}</strong>. To safeguard your workspace, your session has been paused.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div>
-                <label
-                  htmlFor="timeout-passcode"
-                  style={{ display: 'block', fontSize: 12, fontWeight: 650, color: 'var(--text-secondary)', marginBottom: 6, userSelect: 'none', WebkitUserSelect: 'none' }}
-                >
-                  Enter Passcode to Continue
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    ref={timeoutInputRef}
-                    id="timeout-passcode"
-                    name="workspace-unlock-code"
-                    type={isTextSecuritySupported ? 'text' : (showPassword ? 'text' : 'password')}
-                    placeholder="Enter passcode..."
-                    value={password}
-                    autoComplete="off"
-                    data-1p-ignore="true"
-                    data-lpignore="true"
-                    data-bwignore="true"
-                    data-form-type="other"
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      setError(false);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handlePasswordSubmit();
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setPassword('');
-                        setError(false);
-                      }
-                    }}
-                    disabled={isVerifying || isUnlocking}
-                    className={`input ${shake ? 'animate-shake' : ''}`}
-                    style={{
-                      width: '100%',
-                      borderColor: error ? 'var(--high)' : undefined,
-                      paddingRight: 40,
-                      borderRadius: '8px',
-                      boxShadow: 'var(--shadow-taste-sm)',
-                      cursor: isVerifying || isUnlocking ? 'not-allowed' : undefined,
-                      opacity: isVerifying || isUnlocking ? 0.7 : 1,
-                      userSelect: 'text',
-                      WebkitUserSelect: 'text',
-                      WebkitTextSecurity: isTextSecuritySupported && !showPassword ? 'disc' : undefined,
-                    } as React.CSSProperties}
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    disabled={isVerifying || isUnlocking}
-                    style={{
-                      position: 'absolute',
-                      right: 10,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'transparent',
-                      border: 'none',
-                      cursor: isVerifying || isUnlocking ? 'not-allowed' : 'pointer',
-                      color: 'var(--text-muted)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: 4,
-                      opacity: isVerifying || isUnlocking ? 0.5 : 1,
-                      userSelect: 'none',
-                      WebkitUserSelect: 'none',
-                    }}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-                {error && (
-                  <p style={{ color: 'var(--high)', fontSize: 12, margin: '6px 0 0 0', fontWeight: 600, userSelect: 'none', WebkitUserSelect: 'none' }}>
-                    {errorMessage}
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handlePasswordSubmit()}
-                disabled={isVerifying || isUnlocking}
-                className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  justifyContent: 'center',
-                  padding: '11px',
-                  borderRadius: '8px',
-                  fontWeight: 700,
-                  fontSize: 13.5,
-                  boxShadow: 'var(--shadow-taste-sm)',
-                  cursor: isVerifying || isUnlocking ? 'not-allowed' : 'pointer',
-                  opacity: isVerifying || isUnlocking ? 0.7 : 1,
-                  userSelect: 'none',
-                  WebkitUserSelect: 'none',
-                }}
-              >
-                {isUnlocking ? 'Resuming...' : isVerifying ? 'Verifying...' : 'Continue Session'}
-              </button>
-            </div>
-
-          </div>
+            Stay Unlocked
+          </button>
         </div>
       )}
 
-      {/* Manual Workspace Lock Screen */}
-      {effectiveLocked && !effectiveTimedOut && (
+      {effectiveLocked && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="workspace-lock-title"
           style={{
             position: 'fixed',
             inset: 0,
@@ -744,35 +621,67 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                 top: 0,
                 left: 0,
                 right: 0,
-                height: 1,
-                background: 'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent)',
+                height: 2,
+                background: copy.isTimeout
+                  ? 'var(--accent-gradient)'
+                  : 'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent)',
                 pointerEvents: 'none',
               }}
             />
 
-            <div style={{ textAlign: 'center', marginBottom: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', userSelect: 'none', WebkitUserSelect: 'none' }}>
+            <div
+              style={{
+                textAlign: 'center',
+                marginBottom: 28,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                userSelect: 'none',
+                WebkitUserSelect: 'none',
+              }}
+            >
               <div
                 style={{
                   width: 44,
                   height: 44,
                   borderRadius: '12px',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border)',
+                  background: copy.isTimeout ? 'var(--high-bg)' : 'var(--bg-elevated)',
+                  border: copy.isTimeout ? '1px solid var(--high)' : '1px solid var(--border)',
                   boxShadow: 'var(--shadow-taste-sm)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: 'var(--accent)',
+                  color: copy.isTimeout ? 'var(--high)' : 'var(--accent)',
                   marginBottom: 16,
                 }}
               >
-                <Lock size={20} />
+                {copy.isTimeout ? <Clock size={20} /> : <Lock size={20} />}
               </div>
-              <h1 style={{ fontSize: 22, fontWeight: 750, letterSpacing: '-0.02em', marginBottom: 6, color: 'var(--text-primary)', userSelect: 'none', WebkitUserSelect: 'none' }}>
-                Secure Workspace
+              <h1
+                id="workspace-lock-title"
+                style={{
+                  fontSize: 22,
+                  fontWeight: 750,
+                  letterSpacing: '-0.02em',
+                  marginBottom: 6,
+                  color: 'var(--text-primary)',
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
+                }}
+              >
+                {copy.title}
               </h1>
-              <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: 0, lineHeight: 1.4, userSelect: 'none', WebkitUserSelect: 'none' }}>
-                Enter your passcode to unlock TasksManager.
+              <p
+                style={{
+                  color: 'var(--text-muted)',
+                  fontSize: 13,
+                  margin: 0,
+                  lineHeight: 1.45,
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
+                }}
+              >
+                {copy.subtitle}
               </p>
             </div>
 
@@ -780,7 +689,15 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
               <div>
                 <label
                   htmlFor="workspace-passcode"
-                  style={{ display: 'block', fontSize: 12, fontWeight: 650, color: 'var(--text-secondary)', marginBottom: 6, userSelect: 'none', WebkitUserSelect: 'none' }}
+                  style={{
+                    display: 'block',
+                    fontSize: 12,
+                    fontWeight: 650,
+                    color: 'var(--text-secondary)',
+                    marginBottom: 6,
+                    userSelect: 'none',
+                    WebkitUserSelect: 'none',
+                  }}
                 >
                   Passcode
                 </label>
@@ -789,7 +706,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                     ref={inputRef}
                     id="workspace-passcode"
                     name="workspace-unlock-code"
-                    type={isTextSecuritySupported ? 'text' : (showPassword ? 'text' : 'password')}
+                    type={isTextSecuritySupported ? 'text' : showPassword ? 'text' : 'password'}
                     placeholder="Enter passcode..."
                     value={password}
                     autoComplete="off"
@@ -815,7 +732,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                     className={`input ${shake ? 'animate-shake' : ''}`}
                     style={{
                       width: '100%',
-                      borderColor: error ? 'var(--high)' : undefined,
+                      borderColor: error || isBackoffActive ? 'var(--high)' : undefined,
                       paddingRight: 40,
                       borderRadius: '8px',
                       boxShadow: 'var(--shadow-taste-sm)',
@@ -853,16 +770,27 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-                {error && (
-                  <p style={{ color: 'var(--high)', fontSize: 12, margin: '6px 0 0 0', fontWeight: 600, userSelect: 'none', WebkitUserSelect: 'none' }}>
-                    {errorMessage}
+                {(error || isBackoffActive) && (
+                  <p
+                    style={{
+                      color: 'var(--high)',
+                      fontSize: 12,
+                      margin: '6px 0 0 0',
+                      fontWeight: 600,
+                      userSelect: 'none',
+                      WebkitUserSelect: 'none',
+                    }}
+                  >
+                    {isBackoffActive
+                      ? `Too many incorrect attempts. Try again in ${backoffRemainingSec}s.`
+                      : errorMessage}
                   </p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => handlePasswordSubmit()}
-                disabled={isVerifying || isUnlocking}
+                disabled={isVerifying || isUnlocking || isBackoffActive}
                 className="btn btn-primary"
                 style={{
                   width: '100%',
@@ -872,16 +800,21 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                   fontWeight: 700,
                   fontSize: 13.5,
                   boxShadow: 'var(--shadow-taste-sm)',
-                  cursor: isVerifying || isUnlocking ? 'not-allowed' : 'pointer',
-                  opacity: isVerifying || isUnlocking ? 0.7 : 1,
+                  cursor: isVerifying || isUnlocking || isBackoffActive ? 'not-allowed' : 'pointer',
+                  opacity: isVerifying || isUnlocking || isBackoffActive ? 0.7 : 1,
                   userSelect: 'none',
                   WebkitUserSelect: 'none',
                 }}
               >
-                {isUnlocking ? 'Unlocking...' : isVerifying ? 'Verifying...' : 'Unlock Workspace'}
+                {isUnlocking
+                  ? 'Unlocking...'
+                  : isVerifying
+                    ? 'Verifying...'
+                    : isBackoffActive
+                      ? `Wait ${backoffRemainingSec}s`
+                      : 'Unlock Workspace'}
               </button>
             </div>
-
           </div>
         </div>
       )}

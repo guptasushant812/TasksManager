@@ -1,4 +1,9 @@
-import { getSecurityConfig, lockSession, STORAGE_KEYS, TIMEOUT_GRACE_MS } from './sessionManager';
+import {
+  clearPasswordUpdatedAt,
+  getPasswordUpdatedAt,
+  getSessionToken,
+  lockSession,
+} from './sessionManager';
 
 function resolveBaseUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_API_URL;
@@ -48,8 +53,8 @@ type FetchOptions = {
 export async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {}, signal, silent = false } = options;
 
-  const sessionToken = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN) : null;
-  const passwordUpdatedAt = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.PASSWORD_UPDATED_AT) : null;
+  const sessionToken = getSessionToken();
+  const passwordUpdatedAt = getPasswordUpdatedAt();
   const isFormData = body instanceof FormData;
   const config: RequestInit = {
     method,
@@ -87,25 +92,17 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
         const isPasswordChanged = err.error === 'PASSWORD_CHANGED';
         const isSessionExpired = err.error === 'SESSION_EXPIRED';
 
-        // If a newer session token was established while this request was in flight, ignore the stale 401
-        const currentStoredToken = localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN);
+        const currentStoredToken = getSessionToken();
         if (sessionToken && currentStoredToken && sessionToken !== currentStoredToken) {
           throw new ApiError('Your session was updated. Please try again.', 'auth', 401);
         }
 
         if (isPasswordChanged) {
-          lockSession('manual');
-          localStorage.removeItem(STORAGE_KEYS.PASSWORD_UPDATED_AT);
+          lockSession('password_changed');
+          clearPasswordUpdatedAt();
         } else if (isSessionExpired) {
-          const { timeoutMs } = getSecurityConfig();
-          const rawLastActive = localStorage.getItem(STORAGE_KEYS.LAST_ACTIVE);
-          const lastActive = rawLastActive ? parseInt(rawLastActive, 10) : NaN;
-          const pastGraceWindow =
-            timeoutMs === 0 ||
-            isNaN(lastActive) ||
-            Date.now() - lastActive >= timeoutMs + TIMEOUT_GRACE_MS;
-
-          lockSession(pastGraceWindow ? 'max_duration' : 'timeout');
+          const expiredAt = typeof err.expiredAt === 'number' ? err.expiredAt : undefined;
+          lockSession('timeout', undefined, expiredAt);
         } else if (err.error === 'INVALID_SESSION' || err.error === 'UNAUTHORIZED' || err.error === 'LOGGED_OUT') {
           lockSession('manual');
         }
@@ -147,8 +144,8 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
 export async function apiFetchRaw(path: string, options: FetchOptions = {}): Promise<Response> {
   const { method = 'GET', body, headers = {}, signal } = options;
 
-  const sessionToken = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN) : null;
-  const passwordUpdatedAt = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.PASSWORD_UPDATED_AT) : null;
+  const sessionToken = getSessionToken();
+  const passwordUpdatedAt = getPasswordUpdatedAt();
   const isFormData = body instanceof FormData;
   const config: RequestInit = {
     method,

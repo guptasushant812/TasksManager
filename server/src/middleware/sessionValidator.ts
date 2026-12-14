@@ -5,6 +5,8 @@ import AuthSession from '../models/AuthSession';
 
 export interface CachedSession {
   status: 'active' | 'logged_out' | 'expired' | 'revoked';
+  lastActiveAt: number;
+  timeoutMsSnapshot: number;
   expiresAt: number | null;
   loginAt: number;
   cachedAt: number;
@@ -58,59 +60,76 @@ export function parseCookies(cookieHeader?: string): Record<string, string> {
   return result;
 }
 
-export async function sessionValidator(req: Request, res: Response, next: NextFunction) {
-  // Public endpoints accessible without authentication
-  const isPublic =
-    req.path === '/health' ||
-    req.path.startsWith('/public') ||
-    req.path.startsWith('/f/') ||
-    req.path === '/settings/verify-password' ||
-    req.path === '/settings/password-status' ||
-    req.path === '/settings/logout' ||
-    req.path === '/settings/session-timeout';
+function verifyCsrfOrigin(req: Request, res: Response): boolean {
+  const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+  if (!isMutation) return true;
 
-  if (isPublic) {
+  const origin = req.headers.origin;
+  const referer = req.headers.referer;
+
+  if (origin) {
+    if (!isOriginAllowed(origin)) {
+      res.status(403).json({
+        error: 'CSRF_BLOCKED',
+        message: 'Cross-Site Request Forgery attempt blocked: Unauthorized Origin.',
+      });
+      return false;
+    }
+    return true;
+  }
+
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      if (!isOriginAllowed(refOrigin)) {
+        res.status(403).json({
+          error: 'CSRF_BLOCKED',
+          message: 'Cross-Site Request Forgery attempt blocked: Unauthorized Referer.',
+        });
+        return false;
+      }
+      return true;
+    } catch {
+      res.status(403).json({
+        error: 'CSRF_BLOCKED',
+        message: 'Cross-Site Request Forgery attempt blocked: Malformed Referer.',
+      });
+      return false;
+    }
+  }
+
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    res.status(403).json({
+      error: 'CSRF_BLOCKED',
+      message: 'Cross-Site Request Forgery attempt blocked: Untrusted cross-site site header.',
+    });
+    return false;
+  }
+
+  return true;
+}
+
+export async function sessionValidator(req: Request, res: Response, next: NextFunction) {
+  if (req.path.startsWith('/public')) {
+    if (!verifyCsrfOrigin(req, res)) {
+      return;
+    }
     return next();
   }
 
-  // CSRF Protection: Block unauthorized cross-site state mutations (POST, PUT, PATCH, DELETE)
-  const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
-  if (isMutation) {
-    const origin = req.headers.origin;
-    const referer = req.headers.referer;
+  const isOwnerAuthExempt =
+    req.path === '/health' ||
+    req.path.startsWith('/f/') ||
+    req.path === '/settings/verify-password' ||
+    req.path === '/settings/password-status' ||
+    req.path === '/settings/session/lock';
 
-    if (origin) {
-      if (!isOriginAllowed(origin)) {
-        res.status(403).json({
-          error: 'CSRF_BLOCKED',
-          message: 'Cross-Site Request Forgery attempt blocked: Unauthorized Origin.',
-        });
-        return;
-      }
-    } else if (referer) {
-      try {
-        const refOrigin = new URL(referer).origin;
-        if (!isOriginAllowed(refOrigin)) {
-          res.status(403).json({
-            error: 'CSRF_BLOCKED',
-            message: 'Cross-Site Request Forgery attempt blocked: Unauthorized Referer.',
-          });
-          return;
-        }
-      } catch {
-        res.status(403).json({
-          error: 'CSRF_BLOCKED',
-          message: 'Cross-Site Request Forgery attempt blocked: Malformed Referer.',
-        });
-        return;
-      }
-    } else if (req.headers['sec-fetch-site'] === 'cross-site') {
-      res.status(403).json({
-        error: 'CSRF_BLOCKED',
-        message: 'Cross-Site Request Forgery attempt blocked: Untrusted cross-site site header.',
-      });
-      return;
-    }
+  if (isOwnerAuthExempt) {
+    return next();
+  }
+
+  if (!verifyCsrfOrigin(req, res)) {
+    return;
   }
 
   // Extract and reconcile session tokens across Cookie, Header, and Bearer
@@ -140,8 +159,7 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
     return;
   }
 
-  // Allow bypass for local automated tests if token matches e2e pattern
-  if (process.env.NODE_ENV !== 'production' && sessionToken.startsWith('e2e_test_')) {
+  if (process.env.NODE_ENV === 'test' && sessionToken.startsWith('e2e_test_')) {
     return next();
   }
 
@@ -150,11 +168,17 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
   let sessionData = activeSessionCache.get(sessionToken);
 
   if (!sessionData || now - sessionData.cachedAt > 15000) {
-    let session = await AuthSession.findOne({ sessionToken }, 'status expiresAt loginAt').lean();
+    let session = await AuthSession.findOne(
+      { sessionToken },
+      'status expiresAt loginAt lastActiveAt timeoutMsSnapshot'
+    ).lean();
 
     // Fallback: If header token wasn't found in DB but cookie is present and differs, check cookie
     if (!session && cleanCookie && cleanCookie !== sessionToken) {
-      const cookieSession = await AuthSession.findOne({ sessionToken: cleanCookie }, 'status expiresAt loginAt').lean();
+      const cookieSession = await AuthSession.findOne(
+        { sessionToken: cleanCookie },
+        'status expiresAt loginAt lastActiveAt timeoutMsSnapshot'
+      ).lean();
       if (cookieSession) {
         sessionToken = cleanCookie;
         session = cookieSession;
@@ -169,10 +193,19 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
       return;
     }
 
+    const loginAtMs = session.loginAt ? new Date(session.loginAt).getTime() : 0;
+    const lastActiveMs = session.lastActiveAt ? new Date(session.lastActiveAt).getTime() : (loginAtMs || now);
+    const timeoutMsSnapshot =
+      typeof session.timeoutMsSnapshot === 'number' && session.timeoutMsSnapshot >= 0
+        ? session.timeoutMsSnapshot
+        : 900000;
+
     sessionData = {
       status: session.status,
+      lastActiveAt: lastActiveMs,
+      timeoutMsSnapshot,
       expiresAt: session.expiresAt ? new Date(session.expiresAt).getTime() : null,
-      loginAt: session.loginAt ? new Date(session.loginAt).getTime() : 0,
+      loginAt: loginAtMs,
       cachedAt: now,
     };
     activeSessionCache.set(sessionToken, sessionData);
@@ -216,26 +249,57 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
   if (sessionData.status === 'expired') {
     res.status(401).json({
       error: 'SESSION_EXPIRED',
+      code: 'SESSION_EXPIRED',
+      expiredAt:
+        sessionData.timeoutMsSnapshot > 0
+          ? sessionData.lastActiveAt + sessionData.timeoutMsSnapshot
+          : sessionData.expiresAt,
+      reason: 'timeout',
       message: 'Session has expired. Please unlock to continue.',
     });
     return;
   }
 
-  if (sessionData.expiresAt && now > sessionData.expiresAt) {
-    activeSessionCache.delete(sessionToken);
-    await AuthSession.updateOne({ sessionToken }, { $set: { status: 'expired' } }).catch(() => {});
-    res.status(401).json({
-      error: 'SESSION_EXPIRED',
-      message: 'Session has expired due to timeout. Please unlock to continue.',
-    });
-    return;
+  if (sessionData.timeoutMsSnapshot > 0) {
+    const lockAt = sessionData.lastActiveAt + sessionData.timeoutMsSnapshot;
+    if (now >= lockAt) {
+      activeSessionCache.delete(sessionToken);
+      const durationSeconds =
+        sessionData.loginAt > 0 ? Math.max(0, Math.round((lockAt - sessionData.loginAt) / 1000)) : 0;
+      await AuthSession.updateOne(
+        { sessionToken, status: 'active' },
+        {
+          $set: {
+            status: 'expired',
+            logoutAt: new Date(lockAt),
+            logoutReason: 'Session Timeout',
+            durationSeconds,
+          },
+        }
+      ).catch(() => {});
+      res.status(401).json({
+        error: 'SESSION_EXPIRED',
+        code: 'SESSION_EXPIRED',
+        expiredAt: lockAt,
+        reason: 'timeout',
+        message: 'Session has expired due to inactivity. Please unlock to continue.',
+      });
+      return;
+    }
   }
 
-  // Throttled background touch to update lastActiveAt in database
+  // Slide lastActiveAt in memory and persist to MongoDB at most once every 45 seconds
+  sessionData.lastActiveAt = now;
   const lastActiveUpdate = sessionData.lastDbActiveUpdate || 0;
-  if (now - lastActiveUpdate > 60000) {
+  if (now - lastActiveUpdate > 45000) {
     sessionData.lastDbActiveUpdate = now;
-    AuthSession.updateOne({ sessionToken }, { $set: { lastActiveAt: new Date(now) } }).catch(() => {});
+    const nextExpiresAt =
+      sessionData.timeoutMsSnapshot > 0 ? new Date(now + sessionData.timeoutMsSnapshot) : null;
+    sessionData.expiresAt = nextExpiresAt ? nextExpiresAt.getTime() : null;
+    AuthSession.updateOne(
+      { sessionToken, status: 'active' },
+      { $set: { lastActiveAt: new Date(now), expiresAt: nextExpiresAt } }
+    ).catch(() => {});
   }
 
   (req as any).sessionToken = sessionToken;

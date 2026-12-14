@@ -36,15 +36,29 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
     dueDate: task.dueDate ? toIsoDate(task.dueDate) : '',
   }), [task]);
 
-  const [data, setData] = useState(initialData);
+  const editDraftKey = `tasksmanager_edit_draft_${task.taskId || task._id}`;
+
+  const [data, setData] = useState<typeof initialData>(() => {
+    if (typeof window === 'undefined') return initialData;
+    try {
+      const saved = sessionStorage.getItem(editDraftKey);
+      if (saved) return { ...initialData, ...JSON.parse(saved) };
+    } catch {}
+    return initialData;
+  });
 
   const currentTaskIdRef = useRef(task._id);
   useEffect(() => {
     if (task._id !== currentTaskIdRef.current) {
       currentTaskIdRef.current = task._id;
-      setData(initialData);
+      try {
+        const saved = sessionStorage.getItem(editDraftKey);
+        setData(saved ? { ...initialData, ...JSON.parse(saved) } : initialData);
+      } catch {
+        setData(initialData);
+      }
     }
-  }, [task._id, initialData]);
+  }, [task._id, initialData, editDraftKey]);
 
   const isDirty = useMemo(() => {
     return (
@@ -61,6 +75,17 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       (data.completedRemarks || '') !== initialData.completedRemarks
     );
   }, [data, initialData]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (isDirty) {
+        sessionStorage.setItem(editDraftKey, JSON.stringify(data));
+      } else {
+        sessionStorage.removeItem(editDraftKey);
+      }
+    } catch {}
+  }, [data, isDirty, editDraftKey]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const { updateTask } = useTasks();
@@ -403,6 +428,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
       saveTaskInstruction(key, '');
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem(`tasksmanager_regen_inst_${key}`);
+        sessionStorage.removeItem(editDraftKey);
       }
       setRegenInstruction('');
       lastSavedInstructionRef.current = '';
@@ -687,6 +713,9 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
             type="button"
             className="app-dialog-btn-action app-dialog-btn-danger"
             onClick={() => {
+              try {
+                sessionStorage.removeItem(editDraftKey);
+              } catch {}
               setShowDiscardConfirm(false);
               onCloseRef.current();
             }}

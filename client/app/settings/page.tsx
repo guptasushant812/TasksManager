@@ -4,7 +4,14 @@ import Header from '@/components/layout/Header';
 import { useTaskContext } from '@/context/TaskContext';
 import { useEscalation } from '@/hooks/useEscalation';
 import { apiFetch } from '@/lib/api';
-import { lockSession, broadcastSessionEvent, TIMEOUT_OPTIONS, formatTimeoutDuration, DEFAULT_TIMEOUT_MS } from '@/lib/sessionManager';
+import {
+  lockSession,
+  updateSecurityTimeout,
+  getSecurityConfig,
+  TIMEOUT_OPTIONS,
+  formatTimeoutDuration,
+  DEFAULT_TIMEOUT_MS,
+} from '@/lib/sessionManager';
 import EscalationRecipientsManager from '@/components/follow-ups/EscalationRecipientsManager';
 import AiEngineConfig from '@/components/settings/AiEngineConfig';
 import { RecipientItem } from '@/types/escalation';
@@ -207,6 +214,7 @@ export default function SettingsPage() {
   // Inactivity timeout state
   const [timeoutSaved, setTimeoutSaved] = useState(false);
   const [timeoutSavedMsg, setTimeoutSavedMsg] = useState('');
+  const [selectedTimeoutMs, setSelectedTimeoutMs] = useState<number>(() => getSecurityConfig().timeoutMs);
 
   // Notifications preferences state (persisted locally)
   const [notifPreferences, setNotifPreferences] = useState({
@@ -353,10 +361,8 @@ export default function SettingsPage() {
       setPasswordSaved(true);
       setPasswordError('');
 
-      // Lock current session and require re-authenticating with the new password across all devices
       setTimeout(() => {
-        lockSession('manual');
-        localStorage.removeItem('sessionPasswordUpdatedAt');
+        lockSession('password_changed');
       }, 1200);
     } catch (err: any) {
       setPasswordError(err instanceof Error ? err.message : 'Could not save password to server.');
@@ -1345,21 +1351,21 @@ export default function SettingsPage() {
                       <p className="settings-row-desc">
                         Automatically lock the screen after idle inactivity to protect sensitive client data.
                       </p>
+                      {selectedTimeoutMs === 0 && (
+                        <p style={{ color: 'var(--high)', fontSize: 12, marginTop: 6, marginBottom: 0, fontWeight: 550 }}>
+                          Auto-lock disabled. Workspace stays unlocked until you lock it or close/clear browser storage.
+                        </p>
+                      )}
                     </div>
                     <div className="settings-row-action">
                       <select
                         className="input"
                         style={{ width: 'min(200px, 100%)', fontSize: 14, padding: '8px 12px' }}
+                        value={selectedTimeoutMs.toString()}
                         onChange={(e) => {
-                          const val = parseInt(e.target.value);
-                          const current = JSON.parse(localStorage.getItem('securityConfig') || `{"timeoutMs":${DEFAULT_TIMEOUT_MS}}`);
-                          delete current.password;
-                          current.timeoutMs = val;
-                          localStorage.setItem('securityConfig', JSON.stringify(current));
-                          const lastActive = parseInt(localStorage.getItem('lastActiveTime') || Date.now().toString(), 10);
-                          const expiresAt = val > 0 ? (lastActive + val).toString() : 'Infinity';
-                          localStorage.setItem('sessionExpiresAt', expiresAt);
-                          broadcastSessionEvent('activity');
+                          const val = parseInt(e.target.value, 10);
+                          setSelectedTimeoutMs(val);
+                          updateSecurityTimeout(val);
                           const message = val === 0
                             ? 'Auto-lock inactivity timeout set to Never.'
                             : `Auto-lock inactivity timeout set to ${formatTimeoutDuration(val)}.`;
@@ -1367,14 +1373,6 @@ export default function SettingsPage() {
                           setTimeoutSaved(true);
                           setTimeout(() => setTimeoutSaved(false), 4000);
                         }}
-                        defaultValue={
-                          (() => {
-                            try {
-                              const conf = JSON.parse(localStorage.getItem('securityConfig') || '{}');
-                              return typeof conf.timeoutMs === 'number' ? conf.timeoutMs : DEFAULT_TIMEOUT_MS;
-                            } catch(e) { return DEFAULT_TIMEOUT_MS; }
-                          })()
-                        }
                       >
                         {TIMEOUT_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value.toString()}>
