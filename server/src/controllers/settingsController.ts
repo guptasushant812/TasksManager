@@ -377,6 +377,15 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
   }
 }
 
+function resolveAuditLogoutTime(rawLogoutAt: unknown, loginAt: Date): Date {
+  const nowMs = Date.now();
+  if (typeof rawLogoutAt === 'number' && Number.isFinite(rawLogoutAt)) {
+    const clamped = Math.min(nowMs, Math.max(loginAt.getTime(), rawLogoutAt));
+    return new Date(clamped);
+  }
+  return new Date(nowMs);
+}
+
 export async function logoutSession(req: Request, res: Response, next: NextFunction) {
   try {
     const sessionToken = extractRequestToken(req);
@@ -386,10 +395,14 @@ export async function logoutSession(req: Request, res: Response, next: NextFunct
       invalidateSessionCache(sessionToken);
       const session = await AuthSession.findOne({ sessionToken });
       if (session) {
-        const now = new Date();
-        const durationSeconds = Math.max(0, Math.round((now.getTime() - session.loginAt.getTime()) / 1000));
+        // Keep the original timeout timestamp when transitioning from the Stage 1 timeout modal
+        const logoutAt =
+          session.status === 'expired' && session.logoutAt
+            ? session.logoutAt
+            : resolveAuditLogoutTime(req.body?.logoutAt, session.loginAt);
+        const durationSeconds = Math.max(0, Math.round((logoutAt.getTime() - session.loginAt.getTime()) / 1000));
         session.status = 'logged_out';
-        session.logoutAt = now;
+        session.logoutAt = logoutAt;
         session.logoutReason = reason;
         session.durationSeconds = durationSeconds;
         await session.save();
@@ -412,10 +425,10 @@ export async function sessionTimeout(req: Request, res: Response, next: NextFunc
       invalidateSessionCache(sessionToken);
       const session = await AuthSession.findOne({ sessionToken });
       if (session && session.status === 'active') {
-        const now = new Date();
-        const durationSeconds = Math.max(0, Math.round((now.getTime() - session.loginAt.getTime()) / 1000));
+        const logoutAt = resolveAuditLogoutTime(req.body?.logoutAt, session.loginAt);
+        const durationSeconds = Math.max(0, Math.round((logoutAt.getTime() - session.loginAt.getTime()) / 1000));
         session.status = 'expired';
-        session.logoutAt = now;
+        session.logoutAt = logoutAt;
         session.logoutReason = 'Session Timeout';
         session.durationSeconds = durationSeconds;
         await session.save();

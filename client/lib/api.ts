@@ -1,4 +1,4 @@
-import { lockSession, STORAGE_KEYS } from './sessionManager';
+import { getSecurityConfig, lockSession, STORAGE_KEYS, TIMEOUT_GRACE_MS } from './sessionManager';
 
 function resolveBaseUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_API_URL;
@@ -97,7 +97,15 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
           lockSession('manual');
           localStorage.removeItem(STORAGE_KEYS.PASSWORD_UPDATED_AT);
         } else if (isSessionExpired) {
-          lockSession('timeout');
+          const { timeoutMs } = getSecurityConfig();
+          const rawLastActive = localStorage.getItem(STORAGE_KEYS.LAST_ACTIVE);
+          const lastActive = rawLastActive ? parseInt(rawLastActive, 10) : NaN;
+          const pastGraceWindow =
+            timeoutMs === 0 ||
+            isNaN(lastActive) ||
+            Date.now() - lastActive >= timeoutMs + TIMEOUT_GRACE_MS;
+
+          lockSession(pastGraceWindow ? 'max_duration' : 'timeout');
         } else if (err.error === 'INVALID_SESSION' || err.error === 'UNAUTHORIZED' || err.error === 'LOGGED_OUT') {
           lockSession('manual');
         }
