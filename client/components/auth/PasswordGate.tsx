@@ -14,6 +14,7 @@ import {
   formatTimeoutDuration,
   LockReason,
   readSharedSession,
+  TIMEOUT_RESET_TO_LOGIN_MS,
 } from '@/lib/sessionManager';
 
 const isPublicPath = (path?: string | null): boolean => {
@@ -97,6 +98,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const timeoutTimerRef = useRef<NodeJS.Timeout | null>(null);
   const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const resetToLoginTimerRef = useRef<NodeJS.Timeout | null>(null);
   const checkSyncStateRef = useRef<() => void>(() => {});
   const lastThrottleRef = useRef<number>(0);
 
@@ -116,6 +118,10 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     if (warningTimerRef.current) {
       clearTimeout(warningTimerRef.current);
       warningTimerRef.current = null;
+    }
+    if (resetToLoginTimerRef.current) {
+      clearTimeout(resetToLoginTimerRef.current);
+      resetToLoginTimerRef.current = null;
     }
   }, []);
 
@@ -177,11 +183,28 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       const status = getSessionStatus(false);
 
       if (status.isLocked) {
-        saveCurrentReturnUrl();
         clearTimers();
         setShowPreLockWarning(false);
-        setLockReason(status.reason || 'first_visit');
+        const nextReason = status.reason || 'first_visit';
+        setLockReason(nextReason);
         setAuthState('locked');
+
+        if (nextReason === 'first_visit') {
+          try {
+            sessionStorage.removeItem(STORAGE_KEYS.LOCKED_RETURN_URL);
+          } catch {}
+          if (typeof window !== 'undefined' && (window.location.pathname !== '/' || window.location.search !== '')) {
+            router.replace('/');
+          }
+        } else {
+          saveCurrentReturnUrl();
+          if (nextReason === 'timeout' && typeof status.lockedAt === 'number') {
+            const resetDelay = Math.max(0, status.lockedAt + TIMEOUT_RESET_TO_LOGIN_MS - Date.now());
+            resetToLoginTimerRef.current = setTimeout(() => {
+              checkSyncStateRef.current();
+            }, resetDelay);
+          }
+        }
         return;
       }
 
@@ -193,7 +216,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       setLockReason('first_visit');
       setAuthState('locked');
     }
-  }, [isPublic, saveCurrentReturnUrl, clearTimers, scheduleTimers]);
+  }, [isPublic, saveCurrentReturnUrl, clearTimers, scheduleTimers, router]);
 
   checkSyncStateRef.current = checkSyncState;
 
@@ -303,14 +326,16 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (effectiveLocked && !isPublic) {
-      saveCurrentReturnUrl();
+      if (lockReason !== 'first_visit') {
+        saveCurrentReturnUrl();
+      }
       if (typeof window !== 'undefined') {
         document.body.style.overflow = 'hidden';
       }
     } else if (typeof window !== 'undefined') {
       document.body.style.overflow = '';
     }
-  }, [effectiveLocked, isPublic, saveCurrentReturnUrl]);
+  }, [effectiveLocked, isPublic, lockReason, saveCurrentReturnUrl]);
 
   useEffect(() => {
     if (!effectiveLocked || isPublic) return;

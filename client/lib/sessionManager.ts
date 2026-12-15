@@ -55,6 +55,7 @@ const LEGACY_STORAGE_KEYS = [
 ] as const;
 
 export const DEFAULT_TIMEOUT_MS = 900000;
+export const TIMEOUT_RESET_TO_LOGIN_MS = 5 * 60 * 1000;
 const BROADCAST_CHANNEL_NAME = 'tasksmanager_session_sync';
 
 function clearLegacyStorageKeys(): void {
@@ -177,6 +178,23 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
   const session = readSharedSession();
 
   if (!session || !session.token) {
+    if (
+      session?.lockReason === 'timeout' &&
+      typeof session.lockedAt === 'number' &&
+      Date.now() - session.lockedAt >= TIMEOUT_RESET_TO_LOGIN_MS
+    ) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        sessionStorage.removeItem(STORAGE_KEYS.LOCKED_RETURN_URL);
+      } catch {}
+      return {
+        isLocked: true,
+        remainingMs: 0,
+        reason: 'first_visit',
+        timeoutMs,
+      };
+    }
+
     return {
       isLocked: true,
       remainingMs: 0,
@@ -210,6 +228,18 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
 
   if (now >= lockAt) {
     lockSession('timeout', undefined, lockAt);
+    if (now - lockAt >= TIMEOUT_RESET_TO_LOGIN_MS) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        sessionStorage.removeItem(STORAGE_KEYS.LOCKED_RETURN_URL);
+      } catch {}
+      return {
+        isLocked: true,
+        remainingMs: 0,
+        reason: 'first_visit',
+        timeoutMs,
+      };
+    }
     return {
       isLocked: true,
       remainingMs: 0,
