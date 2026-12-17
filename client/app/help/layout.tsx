@@ -5,14 +5,14 @@ import { getSiteUrl } from '@/lib/siteUrl';
 const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
-  title: 'Help & User Guide | TasksManager',
-  description: 'Step-by-step user guide for TasksManager: dashboard time navigation, task workflows, multilingual AI quick-add, follow-ups, escalations, and exports.',
+  title: 'Help & FAQ Guide | TasksManager',
+  description: 'Complete FAQ and user guide for TasksManager: cascading dashboard scope, task checklists, multilingual AI quick-add, follow-ups, escalations, sharing portals, exports, and security.',
   alternates: {
     canonical: '/help',
   },
   openGraph: {
-    title: 'Help & User Guide | TasksManager',
-    description: 'Step-by-step user guide for TasksManager: dashboard time navigation, task workflows, multilingual AI quick-add, follow-ups, escalations, and exports.',
+    title: 'Help & FAQ Guide | TasksManager',
+    description: 'Complete FAQ and user guide for TasksManager: cascading dashboard scope, task checklists, multilingual AI quick-add, follow-ups, escalations, sharing portals, exports, and security.',
     url: '/help',
   },
 };
@@ -23,26 +23,26 @@ const guideJsonLd = {
   mainEntity: [
     {
       '@type': 'Question',
-      name: 'How do I filter tasks by Year, Month, Week, or Day?',
+      name: 'How does cascading calendar navigation work?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Use the cascading scope bar on the Dashboard or Tasks page. Select a Year, click a Month or 6-day Work Week (Monday-Saturday), or choose a specific day. Click All Time to see your complete task history.',
+        text: 'Use the cascading scope bar on the Dashboard, Tasks, or Follow-Ups page. Select a Year, click a Month or 6-day Work Week (Monday-Saturday), choose a specific day, or click All Time to see your complete backlog.',
       },
     },
     {
       '@type': 'Question',
-      name: 'How do task statuses and reason notes work?',
+      name: 'How do task statuses and reason notes preserve history?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Tasks support three states: Pending, In Progress, and Completed. Each status preserves its own notes: Reason for Pending documents blockers, Reason for In Progress tracks active work, and Remarks for Completed records delivery notes.',
+        text: 'Tasks support three states: In Progress, Pending, and Completed. Each status preserves its own notes: Reason (Pending) documents blockers, Reason (InProgress) tracks active work, and Remarks (Completed) records delivery sign-off notes.',
       },
     },
     {
       '@type': 'Question',
-      name: 'How does the AI Quick-Add Assistant work?',
+      name: 'How does the multilingual AI Quick-Add Assistant work?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Click New Task and switch to the AI Assistant tab. Type or dictate notes in English, Hindi, Marathi, or Hinglish. The assistant automatically generates task cards with titles, deadlines, departments, priorities, and subtasks.',
+        text: 'Click New Task and switch to the AI Assistant tab. Type or dictate notes in English, Hindi, Marathi, or Hinglish. The assistant extracts structured task cards with titles, deadlines, contacts, priorities, and subtasks, with Automatic Backup failover across Google Gemini, Groq, and xAI Grok.',
       },
     },
     {
@@ -50,15 +50,23 @@ const guideJsonLd = {
       name: 'How do communication follow-ups and managerial escalations work?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Log client or department interactions across phone calls, WhatsApp, emails, or meetings with proof attachments and next contact dates. When follow-ups reach the configured threshold, automated escalation alerts are dispatched to team leads and department heads.',
+        text: 'Log interactions across Phone Call, WhatsApp, Email, In-Person, MS Teams, Google Meet, or Other channels with proof attachments and next follow-up dates. When follow-ups reach the configured threshold, automated escalation alerts notify Manager, HOD, and DyHOD recipients.',
       },
     },
     {
       '@type': 'Question',
-      name: 'How do I export task reports or share progress publicly?',
+      name: 'How do public status links, PIN recipients, and temporary links work?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Click Export in the top header to download formatted Excel spreadsheets, landscape PDF registers, or complete ZIP bundles with attachment media. You can also generate a secure, read-only public status portal link to share with outside stakeholders.',
+        text: 'Open Share & Access to manage read-only public status links, time-boxed temporary share links, PIN-protected email recipients, and live viewer session audit logs independently.',
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'What export formats and security controls are available?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: 'Export filtered or selected tasks as Excel (.xlsx), PDF Register, or ZIP Archive with proof media. Protect your workspace under Settings with a master passcode, configurable auto-lock timeout, and instant header session lock.',
       },
     },
   ],
@@ -77,7 +85,7 @@ const breadcrumbJsonLd = {
     {
       '@type': 'ListItem',
       position: 2,
-      name: 'Help & User Guide',
+      name: 'Help & FAQ Guide',
       item: `${siteUrl}/help`,
     },
   ],
