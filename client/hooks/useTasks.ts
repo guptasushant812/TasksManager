@@ -1,7 +1,8 @@
 'use client';
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Task, TaskFilters, TasksResponse } from '@/types/task';
 import { apiFetch, ApiError, ApiErrorKind, buildQueryString } from '@/lib/api';
+import { subscribeToSessionEvents } from '@/lib/sessionManager';
 
 export function useTasks() {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -10,8 +11,34 @@ export function useTasks() {
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
   const lastPayloadRef = useRef('');
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const unsubscribe = subscribeToSessionEvents((type) => {
+      if (type === 'lock') {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
+        requestIdRef.current += 1;
+        lastPayloadRef.current = '';
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      unsubscribe();
+    };
+  }, []);
 
   const fetchTasks = useCallback(async (filters: TaskFilters = {}, silent = false) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++requestIdRef.current;
+
     if (!silent) {
       setLoading(true);
       setError(null);
@@ -19,7 +46,13 @@ export function useTasks() {
     }
     try {
       const qs = buildQueryString(filters as Record<string, string | number | undefined | null>);
-      const res = await apiFetch<TasksResponse>(`/api/tasks${qs}`, { silent });
+      const res = await apiFetch<TasksResponse>(`/api/tasks${qs}`, {
+        silent,
+        signal: controller.signal,
+      });
+      if (!mountedRef.current || reqId !== requestIdRef.current || controller.signal.aborted) {
+        return;
+      }
       const serialized = JSON.stringify(res);
       if (serialized !== lastPayloadRef.current) {
         lastPayloadRef.current = serialized;
@@ -29,6 +62,14 @@ export function useTasks() {
       setError(null);
       setErrorKind(null);
     } catch (err) {
+      if (
+        (err instanceof Error && err.name === 'AbortError') ||
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        reqId !== requestIdRef.current
+      ) {
+        return;
+      }
       if (!silent) {
         if (err instanceof ApiError) {
           setError(err.message);
@@ -40,7 +81,9 @@ export function useTasks() {
         }
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && mountedRef.current && reqId === requestIdRef.current && !controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 

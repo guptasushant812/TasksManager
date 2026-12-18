@@ -1,10 +1,25 @@
 'use client';
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { TaskFilters, WorkStatus, Summary } from '@/types/task';
 import { useSummary } from '@/hooks/useSummary';
 import { getYearRange } from '@/lib/dates';
-import { warmUpBackend } from '@/lib/api';
+import { warmUpBackend, ApiErrorKind } from '@/lib/api';
 import { subscribeToSessionEvents, isSessionActive } from '@/lib/sessionManager';
+import {
+  NewTaskModalMode,
+  isPublicAppPath,
+  hasRestoredRouteInRuntime,
+  markRouteRestoredInRuntime,
+  getSavedRouteForSession,
+  saveRouteForSession,
+  getSavedNewTaskModal,
+  saveNewTaskModal,
+  getSavedFiltersForSession,
+  saveFiltersForSession,
+  clearAllResumeAndDraftState,
+  pruneStaleResumeState,
+} from '@/lib/appResumeState';
 
 interface TaskContextValue {
   filters: TaskFilters;
@@ -18,11 +33,21 @@ interface TaskContextValue {
   handleTaskFiltersChange: (partial: Partial<TaskFilters>) => void;
   summary: Summary;
   summaryLoading: boolean;
+  summaryHasLoaded: boolean;
+  summaryError: string | null;
+  summaryErrorKind: ApiErrorKind | null;
+  retrySummary: () => void;
+  filtersHydrated: boolean;
   refreshKey: number;
   handleTaskCreated: () => void;
   availableYears: number[];
   handleStatusClick: (status: WorkStatus | '') => void;
   handleSecondaryFilterClick: (type: 'overdue' | 'escalated') => void;
+  newTaskModalOpen: boolean;
+  newTaskModalMode: NewTaskModalMode;
+  openNewTaskModal: (mode?: NewTaskModalMode) => void;
+  closeNewTaskModal: () => void;
+  setNewTaskModalMode: (mode: NewTaskModalMode) => void;
 }
 
 const TaskContext = createContext<TaskContextValue | undefined>(undefined);
@@ -30,9 +55,17 @@ const TaskContext = createContext<TaskContextValue | undefined>(undefined);
 const START_YEAR = 2022;
 
 export function TaskProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const routeInitializedRef = useRef(false);
+  const filtersHydratedRef = useRef(false);
+
   const today = new Date();
   const defaultYear = today.getFullYear().toString();
   const defaultMonth = (today.getMonth() + 1).toString();
+
+  const [newTaskModalOpen, setNewTaskModalOpen] = useState(false);
+  const [newTaskModalMode, setNewTaskModalModeState] = useState<NewTaskModalMode>(null);
 
   const [dashboardFilters, setDashboardFilters] = useState<TaskFilters>(() => ({
     year: defaultYear,
@@ -53,7 +86,8 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   }));
 
   const [refreshKey, setRefreshKey] = useState(0);
-  const { summary, loading: summaryLoading, fetchSummary } = useSummary();
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
+  const { summary, loading: summaryLoading, hasLoaded: summaryHasLoaded, error: summaryError, errorKind: summaryErrorKind, fetchSummary } = useSummary();
   const availableYears = useMemo(() => getYearRange(START_YEAR), []);
 
   // Time-scope query params for dashboard metrics (excludes status/text search to keep cards intact)
@@ -79,9 +113,100 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     warmUpBackend();
   }, []);
 
+  // Restore active modal and filters once on mount without causing SSR hydration mismatch
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isPublicAppPath(window.location.pathname) || !isSessionActive()) {
+      filtersHydratedRef.current = true;
+      setFiltersHydrated(true);
+      return;
+    }
+
+    pruneStaleResumeState();
+
+    const savedDashboard = getSavedFiltersForSession('dashboard');
+    if (savedDashboard) {
+      setDashboardFilters(savedDashboard);
+    }
+
+    const hasTasksUrlParams = window.location.pathname === '/tasks' && window.location.search.length > 0;
+    if (!hasTasksUrlParams) {
+      const savedTasks = getSavedFiltersForSession('tasks');
+      if (savedTasks) {
+        setTaskFilters(savedTasks);
+      }
+    }
+
+    const savedModal = getSavedNewTaskModal();
+    if (savedModal?.isOpen) {
+      setNewTaskModalOpen(true);
+      setNewTaskModalModeState(savedModal.mode);
+    }
+
+    filtersHydratedRef.current = true;
+    setFiltersHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!filtersHydrated || !isSessionActive()) return;
+    saveFiltersForSession('dashboard', dashboardFilters);
+  }, [filtersHydrated, dashboardFilters]);
+
+  useEffect(() => {
+    if (!filtersHydrated || !isSessionActive()) return;
+    saveFiltersForSession('tasks', taskFilters);
+  }, [filtersHydrated, taskFilters]);
+
+  // Restore last route when mobile/PWA restarts at '/' within an active session
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isPublicAppPath(pathname) || !isSessionActive()) return;
+
+    if (!routeInitializedRef.current) {
+      const isColdStartAtHome = pathname === '/' && window.location.search === '' && !hasRestoredRouteInRuntime();
+      markRouteRestoredInRuntime();
+      routeInitializedRef.current = true;
+
+      if (isColdStartAtHome) {
+        const savedRoute = getSavedRouteForSession();
+        if (savedRoute && savedRoute !== '/') {
+          router.replace(savedRoute);
+          return;
+        }
+      }
+    }
+
+    saveRouteForSession(pathname + window.location.search);
+  }, [pathname, router]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const persistCurrentRoute = () => {
+      if (isPublicAppPath(window.location.pathname) || !isSessionActive()) return;
+      saveRouteForSession(window.location.pathname + window.location.search);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        persistCurrentRoute();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', persistCurrentRoute);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', persistCurrentRoute);
+    };
+  }, []);
+
   useEffect(() => {
     return subscribeToSessionEvents((type) => {
+      if (type === 'lock') {
+        clearAllResumeAndDraftState();
+        return;
+      }
       if (type === 'unlock') {
+        pruneStaleResumeState();
+        if (!filtersHydratedRef.current) return;
         setRefreshKey((k) => k + 1);
         fetchSummary(summaryFilters, true);
       }
@@ -89,7 +214,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   }, [summaryFilters, fetchSummary]);
 
   useEffect(() => {
-    if (!isSessionActive()) return;
+    if (!filtersHydrated || !isSessionActive()) return;
     fetchSummary(summaryFilters);
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -97,7 +222,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       fetchSummary(summaryFilters, true);
     }, 5000);
     return () => clearInterval(interval);
-  }, [summaryFilters, fetchSummary]);
+  }, [filtersHydrated, summaryFilters, fetchSummary]);
 
   const handleDashboardFiltersChange = useCallback((partial: Partial<TaskFilters>) => {
     setDashboardFilters((prev) => ({ ...prev, ...partial, page: partial.page ?? 1 }));
@@ -139,6 +264,28 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     fetchSummary(summaryFilters);
   }, [fetchSummary, summaryFilters]);
 
+  const retrySummary = useCallback(() => {
+    if (summaryLoading || !filtersHydrated || !isSessionActive()) return;
+    fetchSummary(summaryFilters);
+  }, [summaryLoading, filtersHydrated, fetchSummary, summaryFilters]);
+
+  const openNewTaskModal = useCallback((mode: NewTaskModalMode = null) => {
+    setNewTaskModalOpen(true);
+    setNewTaskModalModeState(mode);
+    saveNewTaskModal(true, mode);
+  }, []);
+
+  const closeNewTaskModal = useCallback(() => {
+    setNewTaskModalOpen(false);
+    setNewTaskModalModeState(null);
+    saveNewTaskModal(false, null);
+  }, []);
+
+  const setNewTaskModalMode = useCallback((mode: NewTaskModalMode) => {
+    setNewTaskModalModeState(mode);
+    saveNewTaskModal(true, mode);
+  }, []);
+
   const contextValue = useMemo<TaskContextValue>(() => ({
     filters: dashboardFilters,
     setFilters: setDashboardFilters,
@@ -151,11 +298,21 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     handleTaskFiltersChange,
     summary,
     summaryLoading,
+    summaryHasLoaded,
+    summaryError,
+    summaryErrorKind,
+    retrySummary,
+    filtersHydrated,
     refreshKey,
     handleTaskCreated,
     availableYears,
     handleStatusClick,
     handleSecondaryFilterClick,
+    newTaskModalOpen,
+    newTaskModalMode,
+    openNewTaskModal,
+    closeNewTaskModal,
+    setNewTaskModalMode,
   }), [
     dashboardFilters,
     handleDashboardFiltersChange,
@@ -163,11 +320,21 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     handleTaskFiltersChange,
     summary,
     summaryLoading,
+    summaryHasLoaded,
+    summaryError,
+    summaryErrorKind,
+    retrySummary,
+    filtersHydrated,
     refreshKey,
     handleTaskCreated,
     availableYears,
     handleStatusClick,
     handleSecondaryFilterClick,
+    newTaskModalOpen,
+    newTaskModalMode,
+    openNewTaskModal,
+    closeNewTaskModal,
+    setNewTaskModalMode,
   ]);
 
   return (

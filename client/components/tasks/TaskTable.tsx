@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from 'react';
 import { Task, TaskFilters, Pagination } from '@/types/task';
 import { useTasks } from '@/hooks/useTasks';
+import { useTaskContext } from '@/context/TaskContext';
 import { buildQueryString } from '@/lib/api';
 import TaskRow from './TaskRow';
 import SearchBar from './SearchBar';
@@ -10,6 +11,12 @@ import ExportMenu from './ExportMenu';
 import { formatDate, getDayName, getWeeksInMonth, SHORT_MONTHS, toIsoDate } from '@/lib/dates';
 import EditTaskModal from './EditTaskModal';
 import NewTaskModal from './NewTaskModal';
+import {
+  saveNewTaskModal,
+  getSavedTaskPanel,
+  saveTaskPanel,
+  clearTaskPanel,
+} from '@/lib/appResumeState';
 import FollowUpPanel from '../follow-ups/FollowUpPanel';
 import FollowUpQuickAdd from '../follow-ups/FollowUpQuickAdd';
 import Link from 'next/link';
@@ -672,7 +679,9 @@ function getEmptyStateConfig({
 }
 
 export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false }: TaskTableProps) {
+  const { filtersHydrated } = useTaskContext();
   const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
+  const isTableLoading = loading || !filtersHydrated;
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showFilter, setShowFilter] = useState(false);
@@ -681,6 +690,27 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const [showNewTaskModal, setShowNewTaskModal] = useState(false);
   const [followUpTask, setFollowUpTask] = useState<Task | null>(null);
   const [quickFollowUpTask, setQuickFollowUpTask] = useState<Task | null>(null);
+  const panelHydratedRef = useRef(false);
+
+  useEffect(() => {
+    const saved = getSavedTaskPanel('table');
+    if (saved) {
+      if (saved.type === 'edit') setEditTask(saved.task);
+      if (saved.type === 'followup') setFollowUpTask(saved.task);
+    }
+    panelHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!panelHydratedRef.current) return;
+    if (editTask) {
+      saveTaskPanel('table', 'edit', editTask);
+    } else if (followUpTask) {
+      saveTaskPanel('table', 'followup', followUpTask);
+    } else {
+      clearTaskPanel('table');
+    }
+  }, [editTask, followUpTask]);
 
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
@@ -707,6 +737,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const hasLoadedRef = useRef(false);
 
   useEffect(() => {
+    if (!filtersHydrated) return;
     const filtersChanged = prevFiltersRef.current !== filters;
     prevFiltersRef.current = filters;
     const isSilent = !filtersChanged && hasLoadedRef.current;
@@ -718,7 +749,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       fetchTasks({ ...filters, limit: tableLimit }, true);
     }, 5000);
     return () => clearInterval(interval);
-  }, [filters, refreshKey, fetchTasks, tableLimit]);
+  }, [filtersHydrated, filters, refreshKey, fetchTasks, tableLimit]);
 
   useEffect(() => {
     return () => {
@@ -968,7 +999,10 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                 filters={filters}
                 selectedIds={selectedIds}
                 totalTasks={selectedIds.length > 0 ? selectedIds.length : (pagination?.total ?? tasks.length)}
-                onAddNewTask={() => setShowNewTaskModal(true)}
+                onAddNewTask={() => {
+                  setShowNewTaskModal(true);
+                  saveNewTaskModal(true, null);
+                }}
               />
             </div>
           </div>
@@ -1115,7 +1149,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       )}
 
       <div className="glass task-table-wrapper" style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
-        {loading && (
+        {isTableLoading && (
           <div className="loading-bar">
             <div className="loading-bar-inner" />
           </div>
@@ -1124,7 +1158,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
           <TaskErrorState
             error={error}
             errorKind={errorKind}
-            loading={loading}
+            loading={isTableLoading}
             onRetry={() => fetchTasks({ ...filters, limit: tableLimit })}
           />
         ) : (
@@ -1170,7 +1204,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                 </tr>
               </thead>
               <tbody>
-                {loading ? (
+                {isTableLoading ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <tr key={`skeleton-${i}`} className="skeleton-row">
                       <td colSpan={10} style={{ padding: '16px 24px' }}>
@@ -1183,7 +1217,10 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                     const emptyState = getEmptyStateConfig({
                       filters,
                       onFiltersChange,
-                      onAddNewTask: () => setShowNewTaskModal(true),
+                      onAddNewTask: () => {
+                        setShowNewTaskModal(true);
+                        saveNewTaskModal(true, null);
+                      },
                       onClearSearch: () => {
                         setSearchInput('');
                         onFiltersChange({ search: '', page: 1 });
@@ -1309,7 +1346,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
           </div>
         )}
 
-        {!loading && (isDashboard ? tasks.slice(0, 5).length > 0 : tasks.length > 0) && (
+        {!isTableLoading && (isDashboard ? tasks.slice(0, 5).length > 0 : tasks.length > 0) && (
           isDashboard ? (
             <div className="task-dashboard-footer" style={{
               display: 'flex',
@@ -1419,9 +1456,14 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       {showNewTaskModal && (
         <NewTaskModal
           defaultFilters={filters}
-          onClose={() => setShowNewTaskModal(false)}
+          onModeChange={(mode) => saveNewTaskModal(true, mode)}
+          onClose={() => {
+            setShowNewTaskModal(false);
+            saveNewTaskModal(false, null);
+          }}
           onSaved={() => {
             setShowNewTaskModal(false);
+            saveNewTaskModal(false, null);
             fetchTasks({ ...filters, limit: tableLimit });
           }}
         />
