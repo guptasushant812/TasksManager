@@ -11,12 +11,19 @@ export default function DashboardPage() {
     handleFiltersChange,
     summary,
     summaryLoading,
+    summaryHasLoaded,
+    summaryError,
+    summaryErrorKind,
+    retrySummary,
+    filtersHydrated,
     handleTaskCreated,
     availableYears,
     handleStatusClick,
     handleSecondaryFilterClick,
     refreshKey,
   } = useTaskContext();
+
+  const isSummaryInitialLoading = !filtersHydrated || (summaryLoading && !summaryHasLoaded);
 
   const activeSecondary = filters.overdueOnly === 'true' ? 'overdue' : filters.escalatedOnly === 'true' ? 'escalated' : '';
 
@@ -44,15 +51,19 @@ export default function DashboardPage() {
             availableYears={availableYears}
             onRefresh={handleTaskCreated}
             isRefreshing={summaryLoading}
-            totalTasks={summary.total}
-            totalTasksLoading={summaryLoading}
+            totalTasks={summaryHasLoaded ? summary.total : undefined}
+            totalTasksLoading={isSummaryInitialLoading}
           />
         </section>
 
         <section>
           <SummaryCards
             summary={summary}
-            loading={summaryLoading}
+            loading={summaryLoading || !filtersHydrated}
+            hasLoaded={summaryHasLoaded}
+            error={summaryError}
+            errorKind={summaryErrorKind}
+            onRetry={retrySummary}
             activeStatus={filters.status || ''}
             onStatusClick={handleStatusClick}
             activeSecondaryFilter={activeSecondary}

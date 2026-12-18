@@ -1,10 +1,15 @@
 'use client';
 import { Summary, WorkStatus } from '@/types/task';
-import { AlertTriangle, PhoneCall, LucideIcon } from 'lucide-react';
+import { ApiErrorKind } from '@/lib/api';
+import { AlertTriangle, PhoneCall, RefreshCw, LucideIcon } from 'lucide-react';
 
 interface SummaryCardsProps {
   summary: Summary;
   loading: boolean;
+  hasLoaded?: boolean;
+  error?: string | null;
+  errorKind?: ApiErrorKind | null;
+  onRetry?: () => void;
   activeStatus: WorkStatus | '';
   onStatusClick: (status: WorkStatus | '') => void;
   activeSecondaryFilter?: 'overdue' | 'escalated' | '';
@@ -70,15 +75,70 @@ const SECONDARY_CARDS: SecondaryCardConfig[] = [
 export default function SummaryCards({
   summary,
   loading,
+  hasLoaded = true,
+  error = null,
+  onRetry,
   activeStatus,
   onStatusClick,
   activeSecondaryFilter = '',
   onSecondaryFilterClick,
 }: SummaryCardsProps) {
+  const showSkeleton = !hasLoaded && !error;
+  const showError = Boolean(error) && !hasLoaded;
   const showSecondary = summary.overdueFollowUps !== undefined || summary.escalatedTasks !== undefined;
 
   return (
     <div className="summary-cards-container" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {showError && (
+        <div
+          role="alert"
+          data-testid="summary-error-banner"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: 'rgba(239, 68, 68, 0.08)',
+            border: '1px solid rgba(239, 68, 68, 0.25)',
+            color: 'var(--text-primary)',
+            fontSize: 13,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <AlertTriangle size={16} style={{ color: 'var(--high)', flexShrink: 0 }} />
+            <span style={{ fontWeight: 500 }}>
+              {error || 'Unable to load summary metrics.'}
+            </span>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={loading}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '5px 12px',
+                fontSize: 12,
+                fontWeight: 600,
+                borderRadius: '6px',
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border)',
+                color: 'var(--text-primary)',
+                cursor: loading ? 'wait' : 'pointer',
+                opacity: loading ? 0.7 : 1,
+                flexShrink: 0,
+              }}
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+              <span>{loading ? 'Retrying...' : 'Retry'}</span>
+            </button>
+          )}
+        </div>
+      )}
       <div className="summary-cards-grid">
         {PRIMARY_CARDS.map(({ key, label, countKey, varName, activeClass }) => {
           const isActive = activeStatus === key;
@@ -123,8 +183,12 @@ export default function SummaryCards({
                 }} />
               </div>
 
-              {loading && count === 0 ? (
+              {showSkeleton ? (
                 <div className="skeleton" style={{ height: 44, width: 64, marginTop: 4, borderRadius: 'var(--radius-sm)' }} />
+              ) : showError ? (
+                <span className="summary-count" style={{ color: 'var(--text-muted)' }}>
+                  —
+                </span>
               ) : (
                 <span className="summary-count" style={{ color: isActive ? '#fff' : color }}>
                   {count}
@@ -192,14 +256,22 @@ export default function SummaryCards({
                       {label}
                     </div>
                     <div style={{ fontSize: 11, fontWeight: 500, color: (isActive || hasItems) ? colorVar : 'var(--text-muted)', marginTop: 2 }}>
-                      {getSubtitle(isActive, count)}
+                      {showSkeleton ? 'Loading metrics...' : showError ? 'Unavailable' : getSubtitle(isActive, count)}
                     </div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                  <span style={{ fontSize: 26, fontWeight: 800, color: (isActive || hasItems) ? colorVar : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                    {count}
-                  </span>
+                  {showSkeleton ? (
+                    <div className="skeleton" style={{ height: 30, width: 36, borderRadius: 'var(--radius-sm)' }} />
+                  ) : showError ? (
+                    <span style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                      —
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 26, fontWeight: 800, color: (isActive || hasItems) ? colorVar : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                      {count}
+                    </span>
+                  )}
                   <div style={{
                     width: 8,
                     height: 8,
