@@ -77,6 +77,9 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
   try {
     res = await fetch(`${BASE_URL}${path}`, config);
   } catch (networkErr) {
+    if ((networkErr as { name?: string } | null)?.name === 'AbortError' || signal?.aborted) {
+      throw networkErr;
+    }
     if (!silent) console.warn('[API Network Error]', { path, error: networkErr });
     throw new ApiError(
       'Unable to reach your workspace right now. Please check your internet connection and try again.',
