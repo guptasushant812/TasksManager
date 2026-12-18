@@ -8,20 +8,6 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
   try {
     const { filter } = buildQuery(req.query);
 
-    const statusCounts = await Task.aggregate([
-      { $match: filter },
-      { $group: { _id: '$workStatus', count: { $sum: 1 } } }
-    ]);
-
-    const counts: Record<string, number> = {};
-    let total = 0;
-    for (const s of statusCounts) {
-      if (s._id) counts[s._id] = s.count;
-      total += s.count;
-    }
-
-    const now = new Date();
-
     const activePipeline: PipelineStage[] = [
       { $match: { isDeleted: { $ne: true }, workStatus: { $ne: 'Completed' } } },
       {
@@ -32,6 +18,7 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
           pipeline: [
             { $match: { isDeleted: false } },
             { $sort: { followUpNumber: -1, createdAt: -1, followUpDate: -1 } },
+            { $project: { _id: 0, nextFollowUpDate: 1 } },
           ],
           as: 'followUps'
         }
@@ -47,10 +34,23 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
       }
     ];
 
-    const [activeTasksData, settings] = await Promise.all([
+    const [statusCounts, activeTasksData, settings] = await Promise.all([
+      Task.aggregate([
+        { $match: filter },
+        { $group: { _id: '$workStatus', count: { $sum: 1 } } }
+      ]),
       Task.aggregate(activePipeline),
       EscalationSettings.findOne().lean(),
     ]);
+
+    const counts: Record<string, number> = {};
+    let total = 0;
+    for (const s of statusCounts) {
+      if (s._id) counts[s._id] = s.count;
+      total += s.count;
+    }
+
+    const now = new Date();
 
     const threshold = settings?.threshold ?? 3;
 

@@ -4,6 +4,7 @@ import { Task, TaskFilters, Pagination } from '@/types/task';
 import { useTasks } from '@/hooks/useTasks';
 import { useTaskContext } from '@/context/TaskContext';
 import { buildQueryString } from '@/lib/api';
+import { isSessionActive, subscribeToSessionEvents } from '@/lib/sessionManager';
 import TaskRow from './TaskRow';
 import SearchBar from './SearchBar';
 import FilterSortPanel from './FilterSortPanel';
@@ -737,18 +738,78 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const hasLoadedRef = useRef(false);
 
   useEffect(() => {
-    if (!filtersHydrated) return;
+    if (!filtersHydrated || !isSessionActive()) return;
     const filtersChanged = prevFiltersRef.current !== filters;
     prevFiltersRef.current = filters;
     const isSilent = !filtersChanged && hasLoadedRef.current;
     hasLoadedRef.current = true;
 
-    fetchTasks({ ...filters, limit: tableLimit }, isSilent);
-    const interval = setInterval(() => {
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let inFlight = false;
+
+    const clearPollTimer = () => {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      clearPollTimer();
+      if (cancelled || !isSessionActive()) return;
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchTasks({ ...filters, limit: tableLimit }, true);
-    }, 5000);
-    return () => clearInterval(interval);
+      timerId = setTimeout(() => {
+        timerId = null;
+        void runPoll(true);
+      }, 5000);
+    };
+
+    const runPoll = async (silent: boolean) => {
+      if (cancelled || !isSessionActive()) return;
+      if (silent && typeof document !== 'undefined' && document.hidden) return;
+      if (inFlight) return;
+      clearPollTimer();
+      inFlight = true;
+      try {
+        await fetchTasks({ ...filters, limit: tableLimit }, silent);
+      } finally {
+        inFlight = false;
+        scheduleNext();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        clearPollTimer();
+      } else if (!inFlight && isSessionActive()) {
+        void runPoll(true);
+      }
+    };
+
+    const unsubscribeSession = subscribeToSessionEvents((type) => {
+      if (type === 'lock') {
+        clearPollTimer();
+      } else if (type === 'unlock' && !inFlight && isSessionActive()) {
+        scheduleNext();
+      }
+    });
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    void runPoll(isSilent);
+
+    return () => {
+      cancelled = true;
+      clearPollTimer();
+      unsubscribeSession();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [filtersHydrated, filters, refreshKey, fetchTasks, tableLimit]);
 
   useEffect(() => {

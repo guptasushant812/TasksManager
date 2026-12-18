@@ -215,13 +215,72 @@ export function TaskProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!filtersHydrated || !isSessionActive()) return;
-    fetchSummary(summaryFilters);
-    const interval = setInterval(() => {
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let inFlight = false;
+
+    const clearPollTimer = () => {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      clearPollTimer();
+      if (cancelled || !isSessionActive()) return;
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (!isSessionActive()) return;
-      fetchSummary(summaryFilters, true);
-    }, 5000);
-    return () => clearInterval(interval);
+      timerId = setTimeout(() => {
+        timerId = null;
+        void runPoll(true);
+      }, 5000);
+    };
+
+    const runPoll = async (silent: boolean) => {
+      if (cancelled || !isSessionActive()) return;
+      if (silent && typeof document !== 'undefined' && document.hidden) return;
+      if (inFlight) return;
+      clearPollTimer();
+      inFlight = true;
+      try {
+        await fetchSummary(summaryFilters, silent);
+      } finally {
+        inFlight = false;
+        scheduleNext();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        clearPollTimer();
+      } else if (!inFlight && isSessionActive()) {
+        void runPoll(true);
+      }
+    };
+
+    const unsubscribeSession = subscribeToSessionEvents((type) => {
+      if (type === 'lock') {
+        clearPollTimer();
+      } else if (type === 'unlock' && !inFlight && isSessionActive()) {
+        scheduleNext();
+      }
+    });
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    void runPoll(false);
+
+    return () => {
+      cancelled = true;
+      clearPollTimer();
+      unsubscribeSession();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [filtersHydrated, summaryFilters, fetchSummary]);
 
   const handleDashboardFiltersChange = useCallback((partial: Partial<TaskFilters>) => {

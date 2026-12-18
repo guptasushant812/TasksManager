@@ -70,29 +70,78 @@ export function hashPassword(password: string): string {
   return `scrypt:${salt}:${derivedKey}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+const MAX_CONCURRENT_SCRYPT = 4;
+let activeScryptCount = 0;
+const scryptWaitQueue: Array<() => void> = [];
+
+function acquireScryptSlot(): Promise<void> {
+  if (activeScryptCount < MAX_CONCURRENT_SCRYPT) {
+    activeScryptCount += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    scryptWaitQueue.push(() => {
+      activeScryptCount += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseScryptSlot(): void {
+  activeScryptCount = Math.max(0, activeScryptCount - 1);
+  const next = scryptWaitQueue.shift();
+  if (next) next();
+}
+
+function scryptAsync(password: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(derivedKey);
+    });
+  });
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   if (!password || !storedHash) return false;
   const trimmed = password.trim();
+  if (!trimmed) return false;
 
   // Modern scrypt verification
   if (storedHash.startsWith('scrypt:')) {
     const parts = storedHash.split(':');
     if (parts.length !== 3) return false;
     const [, salt, expectedKey] = parts;
-    const derivedKey = crypto.scryptSync(trimmed, salt, 64).toString('hex');
+    if (!salt || !expectedKey || expectedKey.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(expectedKey)) {
+      return false;
+    }
+    const expectedBuf = Buffer.from(expectedKey, 'hex');
+    await acquireScryptSlot();
     try {
-      return crypto.timingSafeEqual(Buffer.from(derivedKey, 'hex'), Buffer.from(expectedKey, 'hex'));
+      const derivedBuf = await scryptAsync(trimmed, salt);
+      if (derivedBuf.length !== expectedBuf.length) return false;
+      return crypto.timingSafeEqual(derivedBuf, expectedBuf);
     } catch {
       return false;
+    } finally {
+      releaseScryptSlot();
     }
   }
 
   // Legacy SHA-256 fallback compatibility
-  const legacyHash = crypto.createHash('sha256').update(`tasksmanager_salt_${trimmed}`).digest('hex');
+  const legacyBuf = crypto.createHash('sha256').update(`tasksmanager_salt_${trimmed}`).digest();
+  if (storedHash.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(storedHash)) {
+    return false;
+  }
+  const expectedBuf = Buffer.from(storedHash, 'hex');
+  if (legacyBuf.length !== expectedBuf.length) return false;
   try {
-    return crypto.timingSafeEqual(Buffer.from(legacyHash, 'hex'), Buffer.from(storedHash, 'hex'));
+    return crypto.timingSafeEqual(legacyBuf, expectedBuf);
   } catch {
-    return legacyHash === storedHash;
+    return false;
   }
 }
 

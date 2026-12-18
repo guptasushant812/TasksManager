@@ -312,7 +312,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
       invalidatePasswordCache(cachedUpdatedAt, storedHash);
     }
 
-    const isValid = verifyPassword(trimmed, storedHash);
+    const isValid = await verifyPassword(trimmed, storedHash);
 
     if (!isValid) {
       const failResult = recordFailedAttempt(clientInfo.ipAddress);
