@@ -79,6 +79,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   const [lockReason, setLockReason] = useState<LockReason>('first_visit');
   const [showPreLockWarning, setShowPreLockWarning] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [showUnlockOverlay, setShowUnlockOverlay] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('Incorrect passcode. Try again.');
@@ -99,6 +100,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   const timeoutTimerRef = useRef<NodeJS.Timeout | null>(null);
   const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
   const resetToLoginTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const unlockOverlayTimerRef = useRef<NodeJS.Timeout | null>(null);
   const checkSyncStateRef = useRef<() => void>(() => {});
   const lastThrottleRef = useRef<number>(0);
 
@@ -122,6 +124,13 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     if (resetToLoginTimerRef.current) {
       clearTimeout(resetToLoginTimerRef.current);
       resetToLoginTimerRef.current = null;
+    }
+  }, []);
+
+  const clearUnlockOverlayTimer = useCallback(() => {
+    if (unlockOverlayTimerRef.current) {
+      clearTimeout(unlockOverlayTimerRef.current);
+      unlockOverlayTimerRef.current = null;
     }
   }, []);
 
@@ -184,6 +193,9 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
       if (status.isLocked) {
         clearTimers();
+        clearUnlockOverlayTimer();
+        setShowUnlockOverlay(false);
+        setIsUnlocking(false);
         setShowPreLockWarning(false);
         const nextReason = status.reason || 'first_visit';
         setLockReason(nextReason);
@@ -216,7 +228,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       setLockReason('first_visit');
       setAuthState('locked');
     }
-  }, [isPublic, saveCurrentReturnUrl, clearTimers, scheduleTimers, router]);
+  }, [isPublic, saveCurrentReturnUrl, clearTimers, clearUnlockOverlayTimer, scheduleTimers, router]);
 
   checkSyncStateRef.current = checkSyncState;
 
@@ -292,6 +304,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
     return () => {
       clearTimers();
+      clearUnlockOverlayTimer();
       clearInterval(intervalId);
       activityEvents.forEach((ev) => {
         window.removeEventListener(ev, handleUserActivity);
@@ -302,7 +315,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       window.removeEventListener('pageshow', onVisibilityOrFocus);
       window.removeEventListener('focus', onVisibilityOrFocus);
     };
-  }, [isPublic, handleUserActivity, checkSyncState, clearTimers]);
+  }, [isPublic, handleUserActivity, checkSyncState, clearTimers, clearUnlockOverlayTimer]);
 
   useEffect(() => {
     if (backoffUntil <= Date.now()) {
@@ -410,10 +423,18 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     };
   }, [effectiveLocked, isPublic]);
 
+  const finishUnlockOverlay = useCallback(() => {
+    clearUnlockOverlayTimer();
+    setShowUnlockOverlay(false);
+    setIsUnlocking(false);
+  }, [clearUnlockOverlayTimer]);
+
   const handleUnlockSuccess = (
     passwordUpdatedAt?: string | null,
     sessionToken?: string | null
   ) => {
+    clearUnlockOverlayTimer();
+    setShowUnlockOverlay(true);
     setIsUnlocking(true);
     setError(false);
     setFailedAttempts(0);
@@ -440,12 +461,14 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       }
     }
 
-    setTimeout(() => {
-      setAuthState('unlocked');
-      setShowPreLockWarning(false);
-      setIsUnlocking(false);
-      setPassword('');
-    }, 220);
+    setAuthState('unlocked');
+    setShowPreLockWarning(false);
+    setPassword('');
+
+    // Fallback cleanup if CSS transitionend does not fire (e.g. reduced motion)
+    unlockOverlayTimerRef.current = setTimeout(() => {
+      finishUnlockOverlay();
+    }, 260);
   };
 
   useEffect(() => {
@@ -521,10 +544,12 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       triggerErrorFeedback(msg, true);
     } finally {
       setIsVerifying(false);
-      setTimeout(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }, 50);
+      if (authStateRef.current === 'locked') {
+        setTimeout(() => {
+          inputRef.current?.focus();
+          inputRef.current?.select();
+        }, 50);
+      }
     }
   };
 
@@ -597,11 +622,17 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {effectiveLocked && (
+      {(effectiveLocked || showUnlockOverlay) && (
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="workspace-lock-title"
+          role={isUnlocking ? undefined : 'dialog'}
+          aria-modal={isUnlocking ? undefined : true}
+          aria-hidden={isUnlocking || undefined}
+          aria-labelledby={isUnlocking ? undefined : 'workspace-lock-title'}
+          onTransitionEnd={(e) => {
+            if (isUnlocking && e.target === e.currentTarget && e.propertyName === 'opacity') {
+              finishUnlockOverlay();
+            }
+          }}
           style={{
             position: 'fixed',
             inset: 0,
