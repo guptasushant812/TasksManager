@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { TaskFilters, WorkStatus } from '@/types/task';
 import NewTaskModal from '@/components/tasks/NewTaskModal';
+import ShareModal from '@/components/tasks/ShareModal';
 import { 
   Bell, 
   Plus, 
@@ -45,6 +46,7 @@ const DEFAULT_NOTIF_PREFS: NotificationPreferences = {
 export default function Header({ filters, onTaskCreated }: HeaderProps) {
   const router = useRouter();
   const [showModal, setShowModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifPreferences, setNotifPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIF_PREFS);
@@ -223,9 +225,9 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
             <button
               type="button"
               className="header-btn header-btn-share"
-              onClick={() => router.push('/sharing')}
-              title="Share & Access Management"
-              aria-label="Share & Access Management"
+              onClick={() => setShowShareModal(true)}
+              title="Share Public Link"
+              aria-label="Share"
             >
               <Share2 className="header-share-icon" style={{ width: 15, height: 15, strokeWidth: 2.5, flexShrink: 0 }} />
               <span className="header-share-text">Share</span>
@@ -627,6 +629,10 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
         </div>
       </div>
     </header>
+
+      {showShareModal && (
+        <ShareModal onClose={() => setShowShareModal(false)} />
+      )}
 
       {showModal && (
         <NewTaskModal
