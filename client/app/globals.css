@@ -11130,11 +11130,26 @@ html:not(.dark) .saas-task-summary {
   animation: shareCardSlideDown 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.share-tab-panel {
+  animation: shareCardSlideDown 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.share-interactive-card {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.share-interactive-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-hover, var(--border));
+}
+
 @media (prefers-reduced-motion: reduce) {
 
   .share-modal-overlay,
   .share-modal-box,
   .share-card-enter,
+  .share-tab-panel,
+  .share-interactive-card,
   .share-switch,
   .share-switch-thumb,
   .share-copy-btn,

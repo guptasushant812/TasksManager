@@ -140,6 +140,7 @@ export default function RecipientsSection({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {createdPin && (
         <div
+          className="share-card-enter"
           style={{
             padding: 14,
             borderRadius: 'var(--radius-md)',
@@ -217,6 +218,7 @@ export default function RecipientsSection({
       {showAddForm && (
         <form
           onSubmit={handleAdd}
+          className="share-card-enter"
           style={{
             padding: 16,
             borderRadius: 'var(--radius-md)',
@@ -387,6 +389,7 @@ export default function RecipientsSection({
             return (
               <div
                 key={rec._id}
+                className="share-interactive-card"
                 style={{
                   padding: '14px 16px',
                   borderRadius: 'var(--radius-md)',

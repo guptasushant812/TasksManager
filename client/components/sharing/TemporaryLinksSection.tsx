@@ -45,6 +45,7 @@ export default function TemporaryLinksSection({
         return (
           <div
             key={link._id}
+            className="share-interactive-card"
             style={{
               padding: '14px 16px',
               borderRadius: 'var(--radius-md)',

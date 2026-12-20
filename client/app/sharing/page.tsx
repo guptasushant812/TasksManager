@@ -116,7 +116,13 @@ export default function SharingPage() {
             </p>
           </div>
 
-          {!loading && (
+          {loading ? (
+            <div aria-hidden="true" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div className="skeleton" style={{ width: 92, height: 26, borderRadius: 999 }} />
+              <div className="skeleton" style={{ width: 132, height: 26, borderRadius: 999 }} />
+              <div className="skeleton" style={{ width: 128, height: 26, borderRadius: 999 }} />
+            </div>
+          ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span
                 style={{
@@ -166,6 +172,7 @@ export default function SharingPage() {
       {error && (
         <div
           role="alert"
+          className="share-card-enter"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -213,8 +220,110 @@ export default function SharingPage() {
       )}
 
       {loading ? (
-        <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)', fontSize: 14 }}>
-          Loading sharing configuration...
+        <div
+          role="status"
+          aria-label="Loading sharing configuration"
+          style={{ display: 'flex', flexDirection: 'column', gap: 20 }}
+        >
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: 12,
+            }}
+          >
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 'var(--radius-lg)',
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div className="skeleton" style={{ width: '58%', height: 12, borderRadius: 4 }} />
+                <div className="skeleton" style={{ width: '42%', height: 22, borderRadius: 6 }} />
+              </div>
+            ))}
+          </div>
+
+          <div
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-lg)',
+              padding: 'clamp(16px, 2.5vw, 22px)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
+                <div className="skeleton" style={{ width: 160, height: 18, borderRadius: 6 }} />
+                <div className="skeleton" style={{ width: 'min(340px, 85%)', height: 13, borderRadius: 4 }} />
+              </div>
+              <div className="skeleton" style={{ width: 48, height: 26, borderRadius: 999, flexShrink: 0 }} />
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
+                gap: 14,
+              }}
+            >
+              {[0, 1].map((panel) => (
+                <div
+                  key={panel}
+                  style={{
+                    padding: 16,
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div className="skeleton" style={{ width: 150, height: 14, borderRadius: 4 }} />
+                  <div className="skeleton" style={{ width: '85%', height: 12, borderRadius: 4 }} />
+                  <div className="skeleton" style={{ width: '100%', height: 38, borderRadius: 8 }} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-lg)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                gap: 16,
+                padding: '14px clamp(14px, 2.5vw, 22px)',
+                borderBottom: '1px solid var(--border)',
+                background: 'var(--bg-elevated)',
+              }}
+            >
+              <div className="skeleton" style={{ width: 130, height: 18, borderRadius: 4 }} />
+              <div className="skeleton" style={{ width: 130, height: 18, borderRadius: 4 }} />
+              <div className="skeleton" style={{ width: 150, height: 18, borderRadius: 4 }} />
+            </div>
+            <div style={{ padding: 'clamp(14px, 2.5vw, 22px)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="skeleton" style={{ width: '100%', height: 56, borderRadius: 8 }} />
+              <div className="skeleton" style={{ width: '100%', height: 56, borderRadius: 8 }} />
+            </div>
+          </div>
         </div>
       ) : (
         <>
@@ -250,6 +359,7 @@ export default function SharingPage() {
             ].map((card) => (
               <div
                 key={card.label}
+                className="share-interactive-card"
                 style={{
                   padding: '12px 14px',
                   borderRadius: 'var(--radius-lg)',
@@ -326,6 +436,7 @@ export default function SharingPage() {
                         fontSize: 13.5,
                         fontWeight: active ? 700 : 500,
                         cursor: 'pointer',
+                        transition: 'color 0.18s ease, border-color 0.18s ease',
                       }}
                     >
                       {tab.icon}
@@ -372,7 +483,7 @@ export default function SharingPage() {
               )}
             </div>
 
-            <div style={{ padding: 'clamp(14px, 2.5vw, 22px)' }}>
+            <div key={activeTab} className="share-tab-panel" style={{ padding: 'clamp(14px, 2.5vw, 22px)' }}>
               {activeTab === 'recipients' ? (
                 <RecipientsSection
                   recipients={recipients}

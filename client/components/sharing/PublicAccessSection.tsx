@@ -204,6 +204,7 @@ export default function PublicAccessSection({
 
       {publicEnabled && publicLink && (
         <div
+          className="share-card-enter"
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
@@ -320,6 +321,7 @@ export default function PublicAccessSection({
 
             {createdTemp?.shareUrl && (
               <div
+                className="share-card-enter"
                 style={{
                   padding: 10,
                   borderRadius: 'var(--radius-md)',
