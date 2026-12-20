@@ -1,0 +1,858 @@
+import { Request, Response, NextFunction } from 'express';
+import SharedRecipient from '../models/SharedRecipient';
+import SharedSession from '../models/SharedSession';
+import SharedAccessAudit from '../models/SharedAccessAudit';
+import { parseClientInfo } from '../utils/deviceParser';
+import {
+  generateSessionToken,
+  getSessionCookieOptions,
+  hashSharedSessionToken,
+  verifyRecipientPin,
+} from '../utils/security';
+import { parseCookies } from '../middleware/sessionValidator';
+import {
+  WORKSPACE_RESOURCE_KEY,
+  checkRateLimit,
+  fetchWorkspaceStatusTasks,
+  maskIpAddress,
+  recordRateLimitFailure,
+  recordShareAudit,
+  resetRateLimit,
+  withOptionalTransaction,
+} from '../services/shareAccessService';
+
+export const RECIPIENT_SESSION_COOKIE = 'tasksmanager_shared_session';
+const SESSION_REPLACED_REASON = 'Replaced by new authentication';
+const MAX_PIN_FAILURES = 5;
+const MAX_IP_FAILURES = 10;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const LOCKOUT_MS = 15 * 60 * 1000;
+const SESSION_CLEANUP_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function isValidEmailFormat(email: unknown): email is string {
+  if (typeof email !== 'string') return false;
+  const trimmed = email.trim();
+  if (!trimmed || trimmed.length > 254 || /[\r\n]/.test(trimmed)) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+async function resolveInactiveSessionStatus(sessionTokenHash: string): Promise<{
+  status: 'session_replaced' | 'session_ended';
+  message: string;
+}> {
+  const existing = await SharedSession.findOne(
+    { sessionTokenHash, accessMethod: 'private_recipient' },
+    'status revokedReason'
+  ).lean();
+
+  if (existing?.status === 'revoked' && existing.revokedReason === SESSION_REPLACED_REASON) {
+    return {
+      status: 'session_replaced',
+      message: 'Your session was replaced because you signed in from another tab or device.',
+    };
+  }
+
+  return {
+    status: 'session_ended',
+    message: 'Your session has ended. Please sign in again.',
+  };
+}
+
+export async function verifyAccessPin(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { email, pin, rememberMe } = req.body;
+    const clientInfo = parseClientInfo(req);
+    const now = new Date();
+
+    if (!isValidEmailFormat(email)) {
+      res.status(400).json({ error: 'Please enter a valid authorized email address.' });
+      return;
+    }
+
+    if (!pin || typeof pin !== 'string' || !/^\d{4}$/.test(pin.trim())) {
+      res.status(400).json({ error: 'Please enter a valid 4-digit Access PIN.' });
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPin = pin.trim();
+    const ipLimitKey = `pin:ip:${clientInfo.ipAddress}`;
+    const emailLimitKey = `pin:email:${cleanEmail}`;
+
+    const [ipLock, emailLock] = await Promise.all([
+      checkRateLimit(ipLimitKey, now),
+      checkRateLimit(emailLimitKey, now),
+    ]);
+
+    if (ipLock.isLocked || emailLock.isLocked) {
+      const remainingSeconds = Math.max(ipLock.remainingSeconds, emailLock.remainingSeconds);
+      await recordShareAudit({
+        req,
+        eventType: 'pin_locked',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientEmail: cleanEmail,
+        details: `Blocked attempt during active lockout (${remainingSeconds}s remaining)`,
+        metadata: { scope: ipLock.isLocked ? 'ip' : 'email', remainingSeconds },
+      });
+      await recordShareAudit({
+        req,
+        eventType: 'suspicious_attempt',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientEmail: cleanEmail,
+        details: 'Repeated PIN authentication attempts while rate-limited',
+      });
+      res.status(429).json({
+        error: `Too many failed attempts. Try again in ${Math.max(1, Math.ceil(remainingSeconds / 60))} minute(s).`,
+        locked: true,
+        remainingSeconds,
+      });
+      return;
+    }
+
+    const recipient = await SharedRecipient.findOne({
+      resourceKey: WORKSPACE_RESOURCE_KEY,
+      email: cleanEmail,
+      isDeleted: false,
+    }).select('+pinHash +pinSalt');
+
+    if (!recipient) {
+      const [ipFail, emailFail] = await Promise.all([
+        recordRateLimitFailure({
+          key: ipLimitKey,
+          scope: 'ip',
+          maxAttempts: MAX_IP_FAILURES,
+          windowMs: RATE_WINDOW_MS,
+          lockoutMs: LOCKOUT_MS,
+          now,
+        }),
+        recordRateLimitFailure({
+          key: emailLimitKey,
+          scope: 'email',
+          maxAttempts: MAX_PIN_FAILURES,
+          windowMs: RATE_WINDOW_MS,
+          lockoutMs: LOCKOUT_MS,
+          now,
+        }),
+      ]);
+
+      await recordShareAudit({
+        req,
+        eventType: 'pin_failed',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'failure',
+        recipientEmail: cleanEmail,
+        details: 'Authentication attempted for unknown recipient email',
+      });
+
+      if (ipFail.isLocked || emailFail.isLocked) {
+        const remainingSeconds = Math.max(ipFail.lockoutSeconds, emailFail.lockoutSeconds);
+        await recordShareAudit({
+          req,
+          eventType: 'suspicious_attempt',
+          actorType: 'recipient',
+          accessMethod: 'private_recipient',
+          outcome: 'blocked',
+          recipientEmail: cleanEmail,
+          details: 'Rate limit threshold exceeded on unknown recipient email',
+        });
+        res.status(429).json({
+          error: `Too many failed attempts. Locked for ${Math.max(1, Math.ceil(remainingSeconds / 60))} minute(s).`,
+          locked: true,
+          remainingSeconds,
+        });
+        return;
+      }
+
+      res.status(401).json({
+        error: 'Invalid email or 4-digit Access PIN.',
+        remainingAttempts: Math.min(ipFail.remainingAttempts, emailFail.remainingAttempts),
+      });
+      return;
+    }
+
+    if (recipient.lockedUntil && new Date(recipient.lockedUntil).getTime() > now.getTime()) {
+      const remainingSeconds = Math.max(
+        1,
+        Math.ceil((new Date(recipient.lockedUntil).getTime() - now.getTime()) / 1000)
+      );
+      await recordShareAudit({
+        req,
+        eventType: 'pin_locked',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        details: 'Attempted login while recipient is locked out',
+        metadata: { remainingSeconds },
+      });
+      res.status(429).json({
+        error: `Access temporarily locked due to failed attempts. Try again in ${Math.max(1, Math.ceil(remainingSeconds / 60))} minute(s).`,
+        locked: true,
+        remainingSeconds,
+      });
+      return;
+    }
+
+    if (recipient.status === 'revoked' || recipient.revokedAt) {
+      await recordShareAudit({
+        req,
+        eventType: 'pin_failed',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        details: 'Attempted login with revoked recipient access',
+      });
+      res.status(403).json({
+        error: 'Your access has been revoked by the workspace owner.',
+        status: 'revoked',
+      });
+      return;
+    }
+
+    if (recipient.expiresAt && new Date(recipient.expiresAt).getTime() <= now.getTime()) {
+      if (recipient.status !== 'expired') {
+        recipient.status = 'expired';
+        await recipient.save();
+        await SharedSession.updateMany(
+          { recipientId: recipient._id, accessMethod: 'private_recipient', status: 'active' },
+          { $set: { status: 'expired' } }
+        );
+      }
+      await recordShareAudit({
+        req,
+        eventType: 'recipient_expired',
+        actorType: 'system',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        details: 'Recipient access expired before login attempt',
+      });
+      await recordShareAudit({
+        req,
+        eventType: 'pin_failed',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        details: 'Attempted login with expired recipient access',
+      });
+      res.status(403).json({
+        error: 'Your access period has expired. Please contact the workspace owner.',
+        status: 'expired',
+      });
+      return;
+    }
+
+    if (recipient.startsAt && new Date(recipient.startsAt).getTime() > now.getTime()) {
+      await recordShareAudit({
+        req,
+        eventType: 'pin_failed',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        details: 'Attempted login before scheduled access start time',
+      });
+      res.status(403).json({
+        error: `Access is scheduled to begin on ${recipient.startsAtIST || recipient.startsAt.toISOString()}.`,
+      });
+      return;
+    }
+
+    const pinValid = verifyRecipientPin(
+      cleanPin,
+      recipient._id.toString(),
+      recipient.pinSalt,
+      recipient.pinHash
+    );
+
+    if (!pinValid) {
+      recipient.failedAttempts = (recipient.failedAttempts || 0) + 1;
+      recipient.lastFailedAt = now;
+      const recipientLockedNow = recipient.failedAttempts >= MAX_PIN_FAILURES;
+      if (recipientLockedNow) {
+        recipient.lockedUntil = new Date(now.getTime() + LOCKOUT_MS);
+      }
+      await recipient.save();
+
+      const [ipFail, emailFail] = await Promise.all([
+        recordRateLimitFailure({
+          key: ipLimitKey,
+          scope: 'ip',
+          maxAttempts: MAX_IP_FAILURES,
+          windowMs: RATE_WINDOW_MS,
+          lockoutMs: LOCKOUT_MS,
+          now,
+        }),
+        recordRateLimitFailure({
+          key: emailLimitKey,
+          scope: 'email',
+          maxAttempts: MAX_PIN_FAILURES,
+          windowMs: RATE_WINDOW_MS,
+          lockoutMs: LOCKOUT_MS,
+          now,
+        }),
+      ]);
+
+      await recordShareAudit({
+        req,
+        eventType: 'pin_failed',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'failure',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        details: `Incorrect Access PIN entered (attempt ${recipient.failedAttempts})`,
+      });
+
+      if (recipientLockedNow || ipFail.isLocked || emailFail.isLocked) {
+        const remainingSeconds = Math.max(
+          recipientLockedNow ? Math.ceil(LOCKOUT_MS / 1000) : 0,
+          ipFail.lockoutSeconds,
+          emailFail.lockoutSeconds
+        );
+        await recordShareAudit({
+          req,
+          eventType: 'pin_locked',
+          actorType: 'system',
+          accessMethod: 'private_recipient',
+          outcome: 'blocked',
+          recipientId: recipient._id,
+          recipientEmail: recipient.email,
+          recipientName: recipient.name,
+          details: `Recipient locked out for ${Math.ceil(remainingSeconds / 60)} minute(s) after repeated failures`,
+        });
+        await recordShareAudit({
+          req,
+          eventType: 'suspicious_attempt',
+          actorType: 'recipient',
+          accessMethod: 'private_recipient',
+          outcome: 'blocked',
+          recipientId: recipient._id,
+          recipientEmail: recipient.email,
+          recipientName: recipient.name,
+          details: 'Multiple failed PIN attempts triggered lockout',
+        });
+        res.status(429).json({
+          error: `Too many failed attempts. Access locked for ${Math.max(1, Math.ceil(remainingSeconds / 60))} minute(s).`,
+          locked: true,
+          remainingSeconds,
+        });
+        return;
+      }
+
+      const remainingAttempts = Math.max(
+        0,
+        Math.min(MAX_PIN_FAILURES - recipient.failedAttempts, ipFail.remainingAttempts, emailFail.remainingAttempts)
+      );
+      res.status(401).json({
+        error: 'Invalid email or 4-digit Access PIN.',
+        remainingAttempts,
+      });
+      return;
+    }
+
+    await Promise.all([resetRateLimit(ipLimitKey), resetRateLimit(emailLimitKey)]).catch(() => {});
+
+    recipient.failedAttempts = 0;
+    recipient.lockedUntil = null;
+    recipient.lastFailedAt = null;
+    recipient.totalAuthentications = (recipient.totalAuthentications || 0) + 1;
+    if (!recipient.firstAccessedAt) {
+      recipient.firstAccessedAt = now;
+    }
+    recipient.lastAccessedAt = now;
+    await recipient.save();
+
+    const existingCookies = parseCookies(req.headers.cookie);
+    const oldCookieToken = existingCookies[RECIPIENT_SESSION_COOKIE];
+
+    const isRemember = Boolean(rememberMe);
+    const sessionDurationMs = isRemember ? 30 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
+    let sessionExpiresAt = new Date(now.getTime() + sessionDurationMs);
+    if (recipient.expiresAt && new Date(recipient.expiresAt).getTime() < sessionExpiresAt.getTime()) {
+      sessionExpiresAt = new Date(recipient.expiresAt);
+    }
+
+    const sessionToken = generateSessionToken();
+    const { createdSession, replacedCount } = await withOptionalTransaction(async (txSession) => {
+      const replaceRes = await SharedSession.updateMany(
+        { recipientId: recipient._id, accessMethod: 'private_recipient', status: 'active' },
+        {
+          $set: {
+            status: 'revoked',
+            revokedAt: now,
+            loggedOutAt: now,
+            revokedReason: SESSION_REPLACED_REASON,
+          },
+        },
+        txSession ? { session: txSession } : undefined
+      );
+
+      if (oldCookieToken) {
+        await SharedSession.updateOne(
+          { sessionTokenHash: hashSharedSessionToken(oldCookieToken), status: 'active' },
+          {
+            $set: {
+              status: 'revoked',
+              revokedAt: now,
+              loggedOutAt: now,
+              revokedReason: SESSION_REPLACED_REASON,
+            },
+          },
+          txSession ? { session: txSession } : undefined
+        );
+      }
+
+      const [sessionDoc] = await SharedSession.create(
+        [
+          {
+            sessionTokenHash: hashSharedSessionToken(sessionToken),
+            accessMethod: 'private_recipient',
+            resourceKey: WORKSPACE_RESOURCE_KEY,
+            recipientId: recipient._id,
+            email: recipient.email,
+            pinVersion: recipient.pinVersion || 1,
+            ipAddress: maskIpAddress(clientInfo.ipAddress),
+            userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
+            browser: clientInfo.browser,
+            os: clientInfo.os,
+            device: clientInfo.device,
+            isRemembered: isRemember,
+            status: 'active',
+            expiresAt: sessionExpiresAt,
+            lastActiveAt: now,
+            cleanupAt: new Date(sessionExpiresAt.getTime() + SESSION_CLEANUP_GRACE_MS),
+          },
+        ],
+        txSession ? { session: txSession } : undefined
+      );
+
+      return { createdSession: sessionDoc, replacedCount: replaceRes.modifiedCount || 0 };
+    });
+
+    const cookieMaxAge = Math.max(1000, sessionExpiresAt.getTime() - now.getTime());
+    res.cookie(RECIPIENT_SESSION_COOKIE, sessionToken, getSessionCookieOptions(cookieMaxAge));
+
+    if (replacedCount > 0) {
+      await recordShareAudit({
+        req,
+        eventType: 'session_replaced',
+        actorType: 'recipient',
+        accessMethod: 'private_recipient',
+        outcome: 'success',
+        recipientId: recipient._id,
+        recipientEmail: recipient.email,
+        recipientName: recipient.name,
+        sessionId: createdSession._id,
+        details: `Previous active session (${replacedCount}) replaced by new authentication`,
+      });
+    }
+
+    await recordShareAudit({
+      req,
+      eventType: 'pin_verified',
+      actorType: 'recipient',
+      accessMethod: 'private_recipient',
+      outcome: 'success',
+      recipientId: recipient._id,
+      recipientEmail: recipient.email,
+      recipientName: recipient.name,
+      sessionId: createdSession._id,
+      details: `Successful Access PIN authentication (Remember device: ${isRemember ? 'Yes' : 'No'})`,
+    });
+
+    await recordShareAudit({
+      req,
+      eventType: 'session_created',
+      actorType: 'recipient',
+      accessMethod: 'private_recipient',
+      outcome: 'success',
+      recipientId: recipient._id,
+      recipientEmail: recipient.email,
+      recipientName: recipient.name,
+      sessionId: createdSession._id,
+      details: 'Recipient shared session created',
+    });
+
+    res.json({
+      valid: true,
+      recipient: {
+        name: recipient.name,
+        email: recipient.email,
+        expiresAt: recipient.expiresAt,
+        expiresAtIST: recipient.expiresAtIST,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRecipientSession(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionToken = cookies[RECIPIENT_SESSION_COOKIE];
+
+    if (!sessionToken) {
+      res.json({ authenticated: false, status: 'session_ended' });
+      return;
+    }
+
+    const tokenHash = hashSharedSessionToken(sessionToken);
+    const session = await SharedSession.findOne({
+      sessionTokenHash: tokenHash,
+      accessMethod: 'private_recipient',
+      status: 'active',
+    });
+    if (!session) {
+      const inactive = await resolveInactiveSessionStatus(tokenHash);
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.json({ authenticated: false, status: inactive.status, reason: inactive.message });
+      return;
+    }
+
+    const now = new Date();
+    if (new Date(session.expiresAt).getTime() <= now.getTime()) {
+      session.status = 'expired';
+      session.loggedOutAt = now;
+      await session.save();
+      await recordShareAudit({
+        req,
+        eventType: 'session_expired',
+        actorType: 'system',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: session.recipientId,
+        recipientEmail: session.email,
+        sessionId: session._id,
+        details: 'Recipient session expired',
+      });
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.json({ authenticated: false, status: 'session_ended' });
+      return;
+    }
+
+    const recipient = await SharedRecipient.findById(session.recipientId);
+    if (!recipient || recipient.isDeleted || recipient.status === 'revoked' || recipient.revokedAt) {
+      session.status = 'revoked';
+      session.revokedAt = now;
+      session.loggedOutAt = now;
+      session.revokedReason = 'Recipient access revoked';
+      await session.save();
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.json({
+        authenticated: false,
+        status: 'revoked',
+        reason: 'Your access has been revoked. Please contact the workspace owner if you need access.',
+      });
+      return;
+    }
+
+    if (session.pinVersion && recipient.pinVersion !== session.pinVersion) {
+      session.status = 'revoked';
+      session.revokedAt = now;
+      session.loggedOutAt = now;
+      session.revokedReason = 'Access PIN regenerated';
+      await session.save();
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.json({ authenticated: false, status: 'session_ended' });
+      return;
+    }
+
+    if (
+      recipient.status === 'expired' ||
+      (recipient.expiresAt && new Date(recipient.expiresAt).getTime() <= now.getTime())
+    ) {
+      await SharedSession.updateMany(
+        { recipientId: recipient._id, status: 'active' },
+        { $set: { status: 'expired', loggedOutAt: now, revokedReason: 'Recipient access expired' } }
+      );
+      if (recipient.status !== 'expired') {
+        recipient.status = 'expired';
+        await recipient.save();
+      }
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.json({
+        authenticated: false,
+        status: 'expired',
+        reason: 'Your access has expired. Please contact the workspace owner to request renewed access.',
+      });
+      return;
+    }
+
+    if (recipient.startsAt && new Date(recipient.startsAt).getTime() > now.getTime()) {
+      res.json({
+        authenticated: false,
+        status: 'scheduled',
+        reason: `Access is scheduled to begin on ${recipient.startsAtIST || recipient.startsAt.toISOString()}.`,
+      });
+      return;
+    }
+
+    res.json({
+      authenticated: true,
+      recipient: {
+        name: recipient.name,
+        email: recipient.email,
+        expiresAt: recipient.expiresAt,
+        expiresAtIST: recipient.expiresAtIST,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recordDashboardVisit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionToken = cookies[RECIPIENT_SESSION_COOKIE];
+    const now = new Date();
+
+    if (!sessionToken) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    const session = await SharedSession.findOne({
+      sessionTokenHash: hashSharedSessionToken(sessionToken),
+      accessMethod: 'private_recipient',
+      status: 'active',
+    });
+    if (!session || new Date(session.expiresAt).getTime() <= now.getTime()) {
+      res.status(401).json({ error: 'Session not active' });
+      return;
+    }
+
+    const recipient = await SharedRecipient.findById(session.recipientId);
+    if (
+      !recipient ||
+      recipient.isDeleted ||
+      recipient.status !== 'active' ||
+      recipient.revokedAt ||
+      (recipient.expiresAt && new Date(recipient.expiresAt).getTime() <= now.getTime()) ||
+      (session.pinVersion && recipient.pinVersion !== session.pinVersion)
+    ) {
+      res.status(403).json({ error: 'Access revoked or expired' });
+      return;
+    }
+
+    const recentSessionVisit = await SharedAccessAudit.findOne({
+      sessionId: session._id,
+      eventType: 'dashboard_visit',
+      timestamp: { $gte: new Date(now.getTime() - 5 * 60 * 1000) },
+    }).lean();
+
+    if (recentSessionVisit) {
+      res.json({ recorded: true, deduplicated: true });
+      return;
+    }
+
+    recipient.totalDashboardVisits = (recipient.totalDashboardVisits || 0) + 1;
+    recipient.lastAccessedAt = now;
+    await recipient.save();
+
+    session.lastActiveAt = now;
+    await session.save();
+
+    await recordShareAudit({
+      req,
+      eventType: 'dashboard_visit',
+      actorType: 'recipient',
+      accessMethod: 'private_recipient',
+      outcome: 'success',
+      recipientId: recipient._id,
+      recipientEmail: recipient.email,
+      recipientName: recipient.name,
+      sessionId: session._id,
+      details: 'Recipient loaded shared task dashboard',
+    });
+
+    res.json({ recorded: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSharedTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionToken = cookies[RECIPIENT_SESSION_COOKIE];
+    const now = new Date();
+
+    if (!sessionToken) {
+      res.status(401).json({ error: 'Authentication required. Please verify your email and Access PIN.' });
+      return;
+    }
+
+    const tokenHash = hashSharedSessionToken(sessionToken);
+    const session = await SharedSession.findOne({
+      sessionTokenHash: tokenHash,
+      accessMethod: 'private_recipient',
+      status: 'active',
+    });
+
+    if (!session) {
+      const inactive = await resolveInactiveSessionStatus(tokenHash);
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(403).json({
+        status: inactive.status,
+        error: inactive.message,
+      });
+      return;
+    }
+
+    if (new Date(session.expiresAt).getTime() <= now.getTime()) {
+      session.status = 'expired';
+      session.loggedOutAt = now;
+      await session.save();
+      await recordShareAudit({
+        req,
+        eventType: 'session_expired',
+        actorType: 'system',
+        accessMethod: 'private_recipient',
+        outcome: 'blocked',
+        recipientId: session.recipientId,
+        recipientEmail: session.email,
+        sessionId: session._id,
+        details: 'Recipient session expired before tasks request',
+      });
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(403).json({
+        status: 'session_ended',
+        error: 'Your session has ended. Please enter your Access PIN again.',
+      });
+      return;
+    }
+
+    const recipient = await SharedRecipient.findById(session.recipientId);
+    if (!recipient || recipient.isDeleted || recipient.status === 'revoked' || recipient.revokedAt) {
+      session.status = 'revoked';
+      session.revokedAt = now;
+      session.loggedOutAt = now;
+      session.revokedReason = 'Recipient access revoked';
+      await session.save();
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(403).json({
+        status: 'revoked',
+        error: 'Your access has been revoked. Please contact the workspace owner if you need access.',
+      });
+      return;
+    }
+
+    if (session.pinVersion && recipient.pinVersion !== session.pinVersion) {
+      session.status = 'revoked';
+      session.revokedAt = now;
+      session.loggedOutAt = now;
+      session.revokedReason = 'Access PIN regenerated';
+      await session.save();
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(403).json({
+        status: 'session_ended',
+        error: 'Your Access PIN was updated. Please sign in with your new PIN.',
+      });
+      return;
+    }
+
+    if (
+      recipient.status === 'expired' ||
+      (recipient.expiresAt && new Date(recipient.expiresAt).getTime() <= now.getTime())
+    ) {
+      await SharedSession.updateMany(
+        { recipientId: recipient._id, status: 'active' },
+        { $set: { status: 'expired', loggedOutAt: now, revokedReason: 'Recipient access expired' } }
+      );
+      if (recipient.status !== 'expired') {
+        recipient.status = 'expired';
+        await recipient.save();
+      }
+      res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(403).json({
+        status: 'expired',
+        error: 'Your access has expired. Please contact the workspace owner to request renewed access.',
+      });
+      return;
+    }
+
+    if (recipient.startsAt && new Date(recipient.startsAt).getTime() > now.getTime()) {
+      res.status(403).json({
+        status: 'scheduled',
+        error: `Access is scheduled to begin on ${recipient.startsAtIST || recipient.startsAt.toISOString()}.`,
+      });
+      return;
+    }
+
+    if (now.getTime() - new Date(session.lastActiveAt).getTime() > 60_000) {
+      session.lastActiveAt = now;
+      await session.save().catch(() => {});
+    }
+
+    const payload = await fetchWorkspaceStatusTasks(now);
+    res.json({
+      ...payload,
+      accessMode: 'email_restricted',
+      recipient: {
+        name: recipient.name,
+        email: recipient.email,
+        expiresAt: recipient.expiresAt,
+        expiresAtIST: recipient.expiresAtIST,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function logoutRecipient(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionToken = cookies[RECIPIENT_SESSION_COOKIE];
+
+    if (sessionToken) {
+      const session = await SharedSession.findOne({
+        sessionTokenHash: hashSharedSessionToken(sessionToken),
+        accessMethod: 'private_recipient',
+      });
+      if (session) {
+        session.status = 'logged_out';
+        session.loggedOutAt = new Date();
+        await session.save();
+
+        await recordShareAudit({
+          req,
+          eventType: 'manual_logout',
+          actorType: 'recipient',
+          accessMethod: 'private_recipient',
+          outcome: 'success',
+          recipientId: session.recipientId,
+          recipientEmail: session.email,
+          sessionId: session._id,
+          details: 'Recipient explicitly logged out',
+        });
+      }
+    }
+
+    res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
+    res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
+}

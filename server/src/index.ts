@@ -10,6 +10,7 @@ import regenerateRoutes from './routes/regenerate';
 import exportRoutes from './routes/export';
 import settingsRoutes from './routes/settings';
 import publicRoutes from './routes/public';
+import sharingRoutes from './routes/sharing';
 import followUpRoutes from './routes/followUps';
 import attachmentRoutes from './routes/attachments';
 import escalationRoutes from './routes/escalations';
@@ -17,6 +18,7 @@ import { downloadAttachment } from './controllers/attachmentController';
 import { errorHandler } from './middleware/errorHandler';
 import { sessionValidator } from './middleware/sessionValidator';
 import { getCachedPasswordInfo } from './controllers/settingsController';
+import { syncSharingIndexes } from './services/shareAccessService';
 import { isOriginAllowed } from './utils/security';
 
 const app = express();
@@ -68,6 +70,7 @@ app.use('/api/summary', summaryRoutes);
 app.use('/api/export', exportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/escalations', escalationRoutes);
+app.use('/api/sharing', sharingRoutes);
 app.use('/api/public', publicRoutes);
 app.get('/api/f/:id/:filename?', downloadAttachment);
 
@@ -86,7 +89,12 @@ app.use(errorHandler);
 app.listen(PORT, () => {
   console.log(`🚀  Server running on http://localhost:${PORT}`);
   connectDB()
-    .then(() => getCachedPasswordInfo())
+    .then(async () => {
+      await getCachedPasswordInfo();
+      await syncSharingIndexes().catch((err) => {
+        console.warn('Sharing index sync warning:', err instanceof Error ? err.message : err);
+      });
+    })
     .catch((err) => {
       console.error('❌  Failed to connect to MongoDB:', err);
     });

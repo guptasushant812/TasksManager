@@ -1,65 +1,576 @@
 import { Request, Response, NextFunction } from 'express';
-import Settings from '../models/Settings';
-import Task from '../models/Task';
+import PublicShareLink, { IPublicShareLink } from '../models/PublicShareLink';
+import TemporaryShareLink, { ITemporaryShareLink } from '../models/TemporaryShareLink';
+import SharedRecipient from '../models/SharedRecipient';
+import SharedSession from '../models/SharedSession';
+import { parseCookies } from '../middleware/sessionValidator';
+import { parseClientInfo } from '../utils/deviceParser';
+import {
+  generateSessionToken,
+  getSessionCookieOptions,
+  hashPublicToken,
+  hashSharedSessionToken,
+} from '../utils/security';
+import {
+  WORKSPACE_RESOURCE_KEY,
+  ensurePublicShareLink,
+  fetchWorkspaceStatusTasks,
+  maskIpAddress,
+  recordShareAudit,
+  revokePublicLinkSessions,
+} from '../services/shareAccessService';
+
+export const PUBLIC_SESSION_COOKIE = 'tasksmanager_public_session';
+const PUBLIC_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SESSION_CLEANUP_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+
+interface PublicLinkValidationSuccess {
+  ok: true;
+  publicLink: IPublicShareLink;
+  temporaryLink?: ITemporaryShareLink;
+}
+
+interface PublicLinkValidationFailure {
+  ok: false;
+  status: number;
+  error: string;
+}
+
+async function validatePublicLinkToken(
+  rawToken: unknown,
+  req: Request,
+  now: Date
+): Promise<PublicLinkValidationSuccess | PublicLinkValidationFailure> {
+  if (typeof rawToken !== 'string' || !rawToken.trim() || rawToken.trim().length > 256) {
+    await recordShareAudit({
+      req,
+      eventType: 'public_link_rejected',
+      actorType: 'public_visitor',
+      accessMethod: 'public_link',
+      outcome: 'blocked',
+      details: 'Malformed or empty public share token',
+    });
+    return { ok: false, status: 403, error: 'This public link is invalid or disabled.' };
+  }
+
+  const workspacePublic = await ensurePublicShareLink();
+  const tokenHash = hashPublicToken(rawToken);
+
+  const publicLink = await PublicShareLink.findOne({
+    resourceKey: WORKSPACE_RESOURCE_KEY,
+    tokenHash,
+  }).select('+tokenHash');
+
+  if (!publicLink) {
+    const tempLink = await TemporaryShareLink.findOne({
+      resourceKey: WORKSPACE_RESOURCE_KEY,
+      tokenHash,
+    }).select('+tokenHash');
+
+    if (!tempLink) {
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_rejected',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        details: 'Invalid or superseded public link token presented',
+      });
+      return { ok: false, status: 403, error: 'This link is no longer active. Please contact the workspace owner for a new link.' };
+    }
+
+    if (!workspacePublic.isEnabled) {
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_rejected',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        temporaryLinkId: tempLink._id,
+        details: 'Attempted temporary link access while public access is disabled',
+      });
+      return { ok: false, status: 403, error: 'Public sharing is currently turned off. Please contact the workspace owner for access.' };
+    }
+
+    if (tempLink.revokedAt || tempLink.status === 'revoked') {
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_rejected',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        temporaryLinkId: tempLink._id,
+        details: 'Attempted access to revoked temporary link',
+      });
+      return { ok: false, status: 403, error: 'Access to this link has been turned off by the workspace owner. Please contact them if you still need access.' };
+    }
+
+    if (tempLink.startsAt && new Date(tempLink.startsAt).getTime() > now.getTime()) {
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_rejected',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        temporaryLinkId: tempLink._id,
+        details: 'Attempted temporary link access before scheduled start time',
+      });
+      return {
+        ok: false,
+        status: 403,
+        error: `This link is scheduled to become active on ${tempLink.startsAtIST || tempLink.startsAt.toISOString()}.`,
+      };
+    }
+
+    if (new Date(tempLink.expiresAt).getTime() <= now.getTime() || tempLink.status === 'expired') {
+      if (tempLink.status !== 'expired') {
+        tempLink.status = 'expired';
+        await tempLink.save().catch(() => {});
+      }
+      await SharedSession.updateMany(
+        { temporaryLinkId: tempLink._id, status: 'active' },
+        { $set: { status: 'expired', loggedOutAt: now, revokedReason: 'Temporary link expired' } }
+      );
+      await recordShareAudit({
+        req,
+        eventType: 'temporary_link_expired',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        temporaryLinkId: tempLink._id,
+        details: 'Temporary public link has expired',
+      });
+      return {
+        ok: false,
+        status: 403,
+        error: 'This link has expired. Please contact the workspace owner to request a new link.',
+      };
+    }
+
+    return { ok: true, publicLink: workspacePublic, temporaryLink: tempLink };
+  }
+
+  if (publicLink.revokedAt) {
+    await recordShareAudit({
+      req,
+      eventType: 'public_link_rejected',
+      actorType: 'public_visitor',
+      accessMethod: 'public_link',
+      outcome: 'blocked',
+      details: 'Attempted access to revoked public link',
+    });
+    return { ok: false, status: 403, error: 'This public link has been revoked by the owner.' };
+  }
+
+  if (!publicLink.isEnabled) {
+    await recordShareAudit({
+      req,
+      eventType: 'public_link_rejected',
+      actorType: 'public_visitor',
+      accessMethod: 'public_link',
+      outcome: 'blocked',
+      details: 'Attempted access to disabled public link',
+    });
+    return { ok: false, status: 403, error: 'This public link is currently disabled by the owner.' };
+  }
+
+  if (publicLink.mode === 'temporary') {
+    if (publicLink.startsAt && new Date(publicLink.startsAt).getTime() > now.getTime()) {
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_rejected',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        details: 'Attempted access before scheduled public link start time',
+      });
+      return {
+        ok: false,
+        status: 403,
+        error: `This link is scheduled to activate on ${publicLink.startsAtIST || publicLink.startsAt.toISOString()}.`,
+      };
+    }
+
+    if (publicLink.expiresAt && new Date(publicLink.expiresAt).getTime() <= now.getTime()) {
+      await revokePublicLinkSessions(publicLink._id, 'Temporary public link expired');
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_expired',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        details: 'Temporary public link has expired',
+      });
+      return { ok: false, status: 403, error: 'This temporary public link has expired.' };
+    }
+  }
+
+  return { ok: true, publicLink };
+}
+
+async function ensurePublicVisitorSession(
+  req: Request,
+  res: Response,
+  publicLink: IPublicShareLink,
+  now: Date,
+  forceRotate: boolean,
+  temporaryLink?: ITemporaryShareLink
+): Promise<void> {
+  const cookies = parseCookies(req.headers.cookie);
+  const existingCookie = cookies[PUBLIC_SESSION_COOKIE];
+
+  if (!forceRotate && existingCookie) {
+    const existingHash = hashSharedSessionToken(existingCookie);
+    const existingSession = await SharedSession.findOne({
+      sessionTokenHash: existingHash,
+      accessMethod: 'public_link',
+      ...(temporaryLink
+        ? { temporaryLinkId: temporaryLink._id }
+        : { publicLinkId: publicLink._id, tokenVersion: publicLink.tokenVersion }),
+      status: 'active',
+    });
+
+    if (existingSession && new Date(existingSession.expiresAt).getTime() > now.getTime()) {
+      if (now.getTime() - new Date(existingSession.lastActiveAt).getTime() > 60_000) {
+        existingSession.lastActiveAt = now;
+        await existingSession.save().catch(() => {});
+      }
+      return;
+    }
+  }
+
+  if (existingCookie) {
+    await SharedSession.updateOne(
+      { sessionTokenHash: hashSharedSessionToken(existingCookie), status: 'active' },
+      { $set: { status: 'revoked', revokedAt: now, loggedOutAt: now, revokedReason: 'Replaced by new public link session' } }
+    ).catch(() => {});
+  }
+
+  const clientInfo = parseClientInfo(req);
+  let sessionExpiresAt = new Date(now.getTime() + PUBLIC_SESSION_MAX_AGE_MS);
+  const effectiveExpiry = temporaryLink?.expiresAt ?? (publicLink.mode === 'temporary' ? publicLink.expiresAt : null);
+  if (effectiveExpiry) {
+    const linkExpiry = new Date(effectiveExpiry);
+    if (linkExpiry.getTime() < sessionExpiresAt.getTime()) {
+      sessionExpiresAt = linkExpiry;
+    }
+  }
+
+  const rawSessionToken = generateSessionToken();
+  const createdSession = await SharedSession.create({
+    sessionTokenHash: hashSharedSessionToken(rawSessionToken),
+    accessMethod: 'public_link',
+    resourceKey: WORKSPACE_RESOURCE_KEY,
+    publicLinkId: temporaryLink ? null : publicLink._id,
+    temporaryLinkId: temporaryLink ? temporaryLink._id : null,
+    tokenVersion: temporaryLink ? null : publicLink.tokenVersion,
+    ipAddress: maskIpAddress(clientInfo.ipAddress),
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
+    browser: clientInfo.browser,
+    os: clientInfo.os,
+    device: clientInfo.device,
+    isRemembered: false,
+    status: 'active',
+    expiresAt: sessionExpiresAt,
+    lastActiveAt: now,
+    cleanupAt: new Date(sessionExpiresAt.getTime() + SESSION_CLEANUP_GRACE_MS),
+  });
+
+  if (temporaryLink) {
+    await TemporaryShareLink.updateOne(
+      { _id: temporaryLink._id },
+      { $inc: { visitCount: 1 }, $set: { lastAccessedAt: now } }
+    ).catch(() => {});
+  }
+
+  const cookieMaxAge = Math.max(1000, sessionExpiresAt.getTime() - now.getTime());
+  res.cookie(PUBLIC_SESSION_COOKIE, rawSessionToken, getSessionCookieOptions(cookieMaxAge));
+
+  await recordShareAudit({
+    req,
+    eventType: temporaryLink ? 'temporary_link_visited' : 'public_link_visited',
+    actorType: 'public_visitor',
+    accessMethod: 'public_link',
+    outcome: 'success',
+    temporaryLinkId: temporaryLink ? temporaryLink._id : null,
+    sessionId: createdSession._id,
+    details: temporaryLink ? 'Temporary public link visited' : `Public link visited (${publicLink.mode})`,
+    metadata: temporaryLink ? { expiresAtIST: temporaryLink.expiresAtIST } : { tokenVersion: publicLink.tokenVersion },
+  });
+
+  await recordShareAudit({
+    req,
+    eventType: 'session_created',
+    actorType: 'public_visitor',
+    accessMethod: 'public_link',
+    outcome: 'success',
+    temporaryLinkId: temporaryLink ? temporaryLink._id : null,
+    sessionId: createdSession._id,
+    details: 'Public visitor session created',
+  });
+}
+
+function buildLinkInfo(publicLink: IPublicShareLink, temporaryLink?: ITemporaryShareLink | null) {
+  if (temporaryLink) {
+    return {
+      mode: 'temporary' as const,
+      startsAt: temporaryLink.startsAt,
+      startsAtIST: temporaryLink.startsAtIST,
+      expiresAt: temporaryLink.expiresAt,
+      expiresAtIST: temporaryLink.expiresAtIST,
+    };
+  }
+  return {
+    mode: publicLink.mode,
+    startsAt: publicLink.startsAt,
+    startsAtIST: publicLink.startsAtIST,
+    expiresAt: publicLink.expiresAt,
+    expiresAtIST: publicLink.expiresAtIST,
+  };
+}
+
+async function resolveActivePublicSession(req: Request, res: Response, now: Date) {
+  const cookies = parseCookies(req.headers.cookie);
+  const rawSessionToken = cookies[PUBLIC_SESSION_COOKIE];
+  if (!rawSessionToken) {
+    return { valid: false as const, reason: 'This link is no longer active. Please contact the workspace owner for a new link.' };
+  }
+
+  const session = await SharedSession.findOne({
+    sessionTokenHash: hashSharedSessionToken(rawSessionToken),
+    accessMethod: 'public_link',
+    status: 'active',
+  });
+
+  if (!session) {
+    res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+    return { valid: false as const, reason: 'Your access has ended. Please contact the workspace owner if you still need to view this board.' };
+  }
+
+  if (new Date(session.expiresAt).getTime() <= now.getTime()) {
+    session.status = 'expired';
+    await session.save();
+    await recordShareAudit({
+      req,
+      eventType: 'session_expired',
+      actorType: 'system',
+      accessMethod: 'public_link',
+      outcome: 'blocked',
+      sessionId: session._id,
+      details: 'Public visitor session expired',
+    });
+    res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+    return { valid: false as const, reason: 'This link has expired. Please contact the workspace owner to request a new link.' };
+  }
+
+  if (session.temporaryLinkId) {
+    const workspacePublic = await ensurePublicShareLink();
+    const tempLink = await TemporaryShareLink.findById(session.temporaryLinkId);
+    if (!workspacePublic.isEnabled || !tempLink || tempLink.revokedAt || tempLink.status === 'revoked') {
+      session.status = 'revoked';
+      session.revokedAt = now;
+      session.revokedReason = 'Temporary link disabled or revoked';
+      await session.save();
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      return { valid: false as const, reason: 'This link is no longer active. Please contact the workspace owner for access.' };
+    }
+    if (tempLink.startsAt && new Date(tempLink.startsAt).getTime() > now.getTime()) {
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      return {
+        valid: false as const,
+        reason: `This link is scheduled to become active on ${tempLink.startsAtIST || tempLink.startsAt.toISOString()}.`,
+      };
+    }
+
+    if (new Date(tempLink.expiresAt).getTime() <= now.getTime() || tempLink.status === 'expired') {
+      await SharedSession.updateMany(
+        { temporaryLinkId: tempLink._id, status: 'active' },
+        { $set: { status: 'expired', loggedOutAt: now, revokedReason: 'Temporary link expired' } }
+      );
+      if (tempLink.status !== 'expired') {
+        tempLink.status = 'expired';
+        await tempLink.save().catch(() => {});
+      }
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      return {
+        valid: false as const,
+        reason: 'This link has expired. Please contact the workspace owner to request a new link.',
+      };
+    }
+    return { valid: true as const, session, publicLink: workspacePublic, temporaryLink: tempLink };
+  }
+
+  const publicLink = await PublicShareLink.findById(session.publicLinkId);
+  if (
+    !publicLink ||
+    !publicLink.isEnabled ||
+    publicLink.revokedAt ||
+    publicLink.tokenVersion !== session.tokenVersion
+  ) {
+    session.status = 'revoked';
+    session.revokedAt = now;
+    session.revokedReason = 'Public link disabled, revoked, or token regenerated';
+    await session.save();
+    res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+    return { valid: false as const, reason: 'Public link access is no longer active' };
+  }
+
+  if (publicLink.mode === 'temporary') {
+    if (publicLink.startsAt && new Date(publicLink.startsAt).getTime() > now.getTime()) {
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      return { valid: false as const, reason: 'Public link is not active yet' };
+    }
+    if (publicLink.expiresAt && new Date(publicLink.expiresAt).getTime() <= now.getTime()) {
+      session.status = 'expired';
+      await session.save();
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      return { valid: false as const, reason: 'This temporary public link has expired.' };
+    }
+  }
+
+  return { valid: true as const, session, publicLink, temporaryLink: null };
+}
 
 export async function getPublicStatus(req: Request, res: Response, next: NextFunction) {
   try {
-    const { token } = req.params;
-
-    const settings = await Settings.findOne();
-    
-    // Check if sharing is enabled and token matches
-    if (!settings || !settings.isPublicShareEnabled || settings.publicShareToken !== token) {
-      res.status(403).json({ error: 'This public link is invalid or disabled.' });
+    const now = new Date();
+    const validation = await validatePublicLinkToken(req.params.token, req, now);
+    if (!validation.ok) {
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(validation.status).json({ error: validation.error });
       return;
     }
 
-    // Natural numeric ordering for task IDs (e.g. TK-010 before TK-009)
-    const collation = { locale: 'en', numericOrdering: true };
-
-    // Fetch all active, non-deleted tasks
-    const allTasks = await Task.find({ isDeleted: { $ne: true } })
-      .collation(collation)
-      .sort({ taskId: -1 })
-      .lean();
-
-    // Today's date calculations (comparing both ISO date strings and local timestamps)
-    const now = new Date();
-    const todayIso = now.toISOString().split('T')[0];
-    const localTodayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-    const isTodayTask = (t: any) => {
-      if (t.date) {
-        const d = new Date(t.date);
-        const iso = d.toISOString().split('T')[0];
-        const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        if (iso === todayIso || local === localTodayStr || iso === localTodayStr || local === todayIso) return true;
-      }
-      return false;
-    };
-
-    const todayTasks = allTasks.filter(isTodayTask);
-    const inProgressTasks = allTasks.filter((t) => t.workStatus === 'InProgress');
-    const pendingTasks = allTasks.filter((t) => t.workStatus === 'Pending');
-    const completedTasks = allTasks.filter((t) => t.workStatus === 'Completed');
+    await ensurePublicVisitorSession(
+      req,
+      res,
+      validation.publicLink,
+      now,
+      false,
+      validation.temporaryLink
+    );
+    const payload = await fetchWorkspaceStatusTasks(now);
 
     res.json({
-      all: allTasks,
-      today: todayTasks,
-      inProgress: inProgressTasks,
-      pending: pendingTasks,
-      completed: completedTasks,
-      counts: {
-        total: allTasks.length,
-        today: todayTasks.length,
-        inProgress: inProgressTasks.length,
-        pending: pendingTasks.length,
-        completed: completedTasks.length,
-      },
-      // Default to today's tasks for initial view
-      tasks: todayTasks,
+      ...payload,
+      linkInfo: buildLinkInfo(validation.publicLink, validation.temporaryLink),
     });
+  } catch (err) {
+    next(err);
+  }
+}
 
+export async function exchangePublicLinkToken(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (rawToken) {
+      const recipientPortal = await SharedRecipient.findOne({
+        portalToken: rawToken,
+        isDeleted: false,
+      })
+        .select('_id')
+        .lean();
+      if (recipientPortal) {
+        res.json({ valid: false, accessMode: 'private_recipient' });
+        return;
+      }
+    }
+
+    const now = new Date();
+    const validation = await validatePublicLinkToken(req.body?.token, req, now);
+    if (!validation.ok) {
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      res.status(validation.status).json({ error: validation.error });
+      return;
+    }
+
+    await ensurePublicVisitorSession(
+      req,
+      res,
+      validation.publicLink,
+      now,
+      true,
+      validation.temporaryLink
+    );
+
+    res.json({
+      valid: true,
+      linkInfo: buildLinkInfo(validation.publicLink, validation.temporaryLink),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPublicLinkSession(req: Request, res: Response, next: NextFunction) {
+  try {
+    const now = new Date();
+    const resolved = await resolveActivePublicSession(req, res, now);
+    if (!resolved.valid) {
+      res.json({ authenticated: false, reason: resolved.reason });
+      return;
+    }
+
+    res.json({
+      authenticated: true,
+      linkInfo: buildLinkInfo(resolved.publicLink, resolved.temporaryLink),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPublicLinkTasks(req: Request, res: Response, next: NextFunction) {
+  try {
+    const now = new Date();
+    const resolved = await resolveActivePublicSession(req, res, now);
+    if (!resolved.valid) {
+      res.status(403).json({ error: resolved.reason });
+      return;
+    }
+
+    if (now.getTime() - new Date(resolved.session.lastActiveAt).getTime() > 60_000) {
+      resolved.session.lastActiveAt = now;
+      await resolved.session.save().catch(() => {});
+    }
+
+    const payload = await fetchWorkspaceStatusTasks(now);
+    res.json({
+      ...payload,
+      linkInfo: buildLinkInfo(resolved.publicLink, resolved.temporaryLink),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function logoutPublicLinkSession(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const rawSessionToken = cookies[PUBLIC_SESSION_COOKIE];
+
+    if (rawSessionToken) {
+      const session = await SharedSession.findOne({
+        sessionTokenHash: hashSharedSessionToken(rawSessionToken),
+        accessMethod: 'public_link',
+      });
+      if (session) {
+        session.status = 'logged_out';
+        await session.save();
+        await recordShareAudit({
+          req,
+          eventType: 'manual_logout',
+          actorType: 'public_visitor',
+          accessMethod: 'public_link',
+          outcome: 'success',
+          sessionId: session._id,
+          details: 'Public visitor ended session',
+        });
+      }
+    }
+
+    res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+    res.json({ message: 'Logged out successfully' });
   } catch (err) {
     next(err);
   }
