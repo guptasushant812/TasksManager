@@ -10,10 +10,12 @@ import FilterSortPanel from '../tasks/FilterSortPanel';
 import ExportMenu from '../tasks/ExportMenu';
 import FollowUpPanel from './FollowUpPanel';
 import FollowUpAddModal from './FollowUpAddModal';
+import { getSavedTaskPanel, saveTaskPanel, clearTaskPanel } from '@/lib/appResumeState';
 import TaskErrorState from '../ui/TaskErrorState';
 import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, Sparkles, Plus, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { SHORT_MONTHS, toIsoDate, formatDate } from '@/lib/dates';
 import { showSuccessToast } from '@/lib/toast';
+import { isSessionActive, subscribeToSessionEvents } from '@/lib/sessionManager';
 
 interface EmptyStateAction {
   label: string;
@@ -378,6 +380,7 @@ interface FollowUpWorkspaceProps {
   filters: TaskFilters;
   onFiltersChange: (f: Partial<TaskFilters>) => void;
   refreshKey: number;
+  filtersReady?: boolean;
 }
 
 const SORTABLE_COLUMNS: { key: string; label: string; width?: string }[] = [
@@ -399,7 +402,7 @@ const SORT_LABELS: Record<string, string> = {
   createdAt: 'Created At',
 };
 
-export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey }: FollowUpWorkspaceProps) {
+export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey, filtersReady = true }: FollowUpWorkspaceProps) {
   const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteManyTasks } = useTasks();
   const { settings } = useEscalation();
 
@@ -409,6 +412,27 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
   const [searchInput, setSearchInput] = useState(filters.search || '');
   const [activeHistoryTask, setActiveHistoryTask] = useState<Task | null>(null);
   const [addFollowUpTask, setAddFollowUpTask] = useState<Task | null>(null);
+  const panelHydratedRef = useRef(false);
+
+  useEffect(() => {
+    const saved = getSavedTaskPanel('followup');
+    if (saved) {
+      if (saved.type === 'followup') setActiveHistoryTask(saved.task);
+      if (saved.type === 'followupAdd') setAddFollowUpTask(saved.task);
+    }
+    panelHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!panelHydratedRef.current) return;
+    if (activeHistoryTask) {
+      saveTaskPanel('followup', 'followup', activeHistoryTask);
+    } else if (addFollowUpTask) {
+      saveTaskPanel('followup', 'followupAdd', addFollowUpTask);
+    } else {
+      clearTaskPanel('followup');
+    }
+  }, [activeHistoryTask, addFollowUpTask]);
 
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -418,20 +442,83 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
   const filterRef = useRef<HTMLDivElement>(null);
   const searchDebounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const prevFiltersRef = useRef(filters);
+  const hasLoadedRef = useRef(false);
 
-  // Fetch tasks when filters or refreshKey changes
+  // Fetch tasks when filters or refreshKey changes using completion-based 5s polling
   useEffect(() => {
+    if (!filtersReady || !isSessionActive()) return;
     const filtersChanged = prevFiltersRef.current !== filters;
     prevFiltersRef.current = filters;
-    const isSilent = !filtersChanged && tasks.length > 0;
+    const isSilent = !filtersChanged && hasLoadedRef.current;
+    hasLoadedRef.current = true;
 
-    fetchTasks({ ...filters, hasFollowUps: 'true', limit: filters.limit || 15 }, isSilent);
-    const interval = setInterval(() => {
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let inFlight = false;
+
+    const clearPollTimer = () => {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      clearPollTimer();
+      if (cancelled || !isSessionActive()) return;
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchTasks({ ...filters, hasFollowUps: 'true', limit: filters.limit || 15 }, true);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [filters, refreshKey, fetchTasks, tasks.length]);
+      timerId = setTimeout(() => {
+        timerId = null;
+        void runPoll(true);
+      }, 5000);
+    };
+
+    const runPoll = async (silent: boolean) => {
+      if (cancelled || !isSessionActive()) return;
+      if (silent && typeof document !== 'undefined' && document.hidden) return;
+      if (inFlight) return;
+      clearPollTimer();
+      inFlight = true;
+      try {
+        await fetchTasks({ ...filters, hasFollowUps: 'true', limit: filters.limit || 15 }, silent);
+      } finally {
+        inFlight = false;
+        scheduleNext();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        clearPollTimer();
+      } else if (!inFlight && isSessionActive()) {
+        void runPoll(true);
+      }
+    };
+
+    const unsubscribeSession = subscribeToSessionEvents((type) => {
+      if (type === 'lock') {
+        clearPollTimer();
+      } else if (type === 'unlock' && !inFlight && isSessionActive()) {
+        scheduleNext();
+      }
+    });
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    void runPoll(isSilent);
+
+    return () => {
+      cancelled = true;
+      clearPollTimer();
+      unsubscribeSession();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [filtersReady, filters, refreshKey, fetchTasks]);
 
   // Keep searchInput in sync when reset or changed by parent filters
   useEffect(() => {

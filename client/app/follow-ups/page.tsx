@@ -1,11 +1,12 @@
 'use client';
-import { Suspense, useState, useCallback, useEffect } from 'react';
+import { Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import FollowUpWorkspace from '@/components/follow-ups/FollowUpWorkspace';
 import TaskScopeNav from '@/components/tasks/TaskScopeNav';
 import { useTaskContext } from '@/context/TaskContext';
 import { TaskFilters, WorkStatus } from '@/types/task';
+import { getSavedFiltersForSession, saveFiltersForSession } from '@/lib/appResumeState';
 
 function FollowUpsPageContent() {
   const searchParams = useSearchParams();
@@ -23,6 +24,22 @@ function FollowUpsPageContent() {
   });
 
   const searchString = searchParams.toString();
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
+
+  useEffect(() => {
+    if (!searchString) {
+      const saved = getSavedFiltersForSession('followUps');
+      if (saved) {
+        setLocalFilters(saved);
+      }
+    }
+    setFiltersHydrated(true);
+  }, [searchString]);
+
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    saveFiltersForSession('followUps', localFilters);
+  }, [filtersHydrated, localFilters]);
 
   useEffect(() => {
     if (!searchString) return;
@@ -101,6 +118,7 @@ function FollowUpsPageContent() {
             filters={localFilters}
             onFiltersChange={handleFiltersChange}
             refreshKey={refreshKey}
+            filtersReady={filtersHydrated}
           />
         </section>
       </main>

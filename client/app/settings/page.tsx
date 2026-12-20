@@ -15,6 +15,7 @@ import {
 import EscalationRecipientsManager from '@/components/follow-ups/EscalationRecipientsManager';
 import AiEngineConfig from '@/components/settings/AiEngineConfig';
 import { RecipientItem } from '@/types/escalation';
+import { getSavedSettingsTab, saveSettingsTab } from '@/lib/appResumeState';
 import { 
   Settings as SettingsIcon, 
   AlertTriangle, 
@@ -89,8 +90,20 @@ const THEME_OPTIONS: ThemeOption[] = [
 
 export default function SettingsPage() {
   const { filters, handleTaskCreated } = useTaskContext();
-  const [activeTab, setActiveTab] = useState('general');
+  const [activeTab, setActiveTabState] = useState('general');
   const [mobileNavMode, setMobileNavMode] = useState<'scroll' | 'grid'>('scroll');
+
+  useEffect(() => {
+    const savedTab = getSavedSettingsTab();
+    if (savedTab && TABS.some((t) => t.id === savedTab)) {
+      setActiveTabState(savedTab);
+    }
+  }, []);
+
+  const setActiveTab = useCallback((tab: string) => {
+    setActiveTabState(tab);
+    saveSettingsTab(tab);
+  }, []);
   const navListRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);

@@ -4,6 +4,7 @@ import { TaskFilters } from '@/types/task';
 import { useState } from 'react';
 import { formatDate, SHORT_MONTHS } from '@/lib/dates';
 import NewTaskModal from './NewTaskModal';
+import { saveNewTaskModal } from '@/lib/appResumeState';
 import {
   Download,
   FileText,
@@ -174,6 +175,7 @@ export default function ExportMenu({
       onAddNewTask();
     } else {
       setShowInternalNewTaskModal(true);
+      saveNewTaskModal(true, null);
     }
   }
 
@@ -516,9 +518,14 @@ export default function ExportMenu({
       {showInternalNewTaskModal && (
         <NewTaskModal
           defaultFilters={filters}
-          onClose={() => setShowInternalNewTaskModal(false)}
+          onModeChange={(mode) => saveNewTaskModal(true, mode)}
+          onClose={() => {
+            setShowInternalNewTaskModal(false);
+            saveNewTaskModal(false, null);
+          }}
           onSaved={() => {
             setShowInternalNewTaskModal(false);
+            saveNewTaskModal(false, null);
             window.dispatchEvent(new CustomEvent('task-created'));
           }}
         />

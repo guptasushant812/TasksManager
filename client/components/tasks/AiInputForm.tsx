@@ -16,6 +16,47 @@ import { fetchAiDraftState, saveAiDraftState, deleteAiDraftState } from '@/lib/a
 import { normalizeGivenBy } from '@/lib/normalizeGivenBy';
 import { validateSingleField, validateTaskForm } from '@/lib/taskValidation';
 import { showSuccessToast } from '@/lib/toast';
+import { AI_PENDING_DRAFT_KEY, getActiveLoginAt } from '@/lib/appResumeState';
+
+function readPendingAiDraft(): { step?: Step; rawText?: string; drafts?: any[] } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const loginAt = getActiveLoginAt();
+    if (!loginAt) {
+      localStorage.removeItem(AI_PENDING_DRAFT_KEY);
+      return null;
+    }
+    const raw = localStorage.getItem(AI_PENDING_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.loginAt !== loginAt) {
+      localStorage.removeItem(AI_PENDING_DRAFT_KEY);
+      return null;
+    }
+    if (parsed.rawText?.trim() || (Array.isArray(parsed.drafts) && parsed.drafts.length > 0)) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingAiDraft(payload: { step: Step; rawText: string; drafts: TaskDraft[] }): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const loginAt = getActiveLoginAt();
+    if (!loginAt) return;
+    localStorage.setItem(AI_PENDING_DRAFT_KEY, JSON.stringify({ ...payload, loginAt }));
+  } catch {}
+}
+
+function clearPendingAiDraft(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(AI_PENDING_DRAFT_KEY);
+  } catch {}
+}
 
 function generateId(): string {
   return typeof crypto !== 'undefined' && crypto.randomUUID
@@ -115,12 +156,14 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     fetchAiDraftState()
       .then((res) => {
         if (!isMounted || isDeletingRef.current) return;
+        const pendingDraft = readPendingAiDraft();
         const serverDraft = res?.draft;
+        const sourceDraft = pendingDraft || serverDraft;
 
-        if (serverDraft && (serverDraft.rawText?.trim() || (Array.isArray(serverDraft.drafts) && serverDraft.drafts.length > 0))) {
-          const newText = typeof serverDraft.rawText === 'string' ? serverDraft.rawText : '';
-          const newDrafts = Array.isArray(serverDraft.drafts)
-            ? serverDraft.drafts.map((d: any) => {
+        if (sourceDraft && (sourceDraft.rawText?.trim() || (Array.isArray(sourceDraft.drafts) && sourceDraft.drafts.length > 0))) {
+          const newText = typeof sourceDraft.rawText === 'string' ? sourceDraft.rawText : '';
+          const newDrafts = Array.isArray(sourceDraft.drafts)
+            ? sourceDraft.drafts.map((d: any) => {
                 const contact = typeof d.contactPerson === 'string' ? d.contactPerson.trim() : '';
                 const given = typeof d.givenBy === 'string' ? d.givenBy.trim() : '';
                 const resolvedGiven = given || contact || '';
@@ -131,13 +174,15 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
                 };
               })
             : [];
-          const newStep = serverDraft.step || (newDrafts.length > 0 ? 'preview' : 'input');
+          const newStep = sourceDraft.step || (newDrafts.length > 0 ? 'preview' : 'input');
 
           setRawText(newText);
           setDrafts(newDrafts);
           setStep(newStep);
-          lastSavedPayloadRef.current = JSON.stringify({ step: newStep, rawText: newText, drafts: newDrafts });
-          setSyncStatus('synced');
+          lastSavedPayloadRef.current = pendingDraft
+            ? ''
+            : JSON.stringify({ step: newStep, rawText: newText, drafts: newDrafts });
+          setSyncStatus(pendingDraft ? 'local_only' : 'synced');
           newDrafts.forEach((_, idx) => loadRegenInstruction(idx));
         } else {
           setRawText('');
@@ -169,6 +214,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     const hasData = Boolean(rawText.trim() || drafts.length > 0);
 
     if (!hasData) {
+      clearPendingAiDraft();
       deleteAiDraftState();
       lastSavedPayloadRef.current = '';
       setSyncStatus('idle');
@@ -180,6 +226,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       return;
     }
 
+    writePendingAiDraft({ step, rawText, drafts });
     setSyncStatus('saving');
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
@@ -188,6 +235,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       if (isDeletingRef.current) return;
       const saved = await saveAiDraftState({ step: step === 'preview' ? 'preview' : 'input', rawText, drafts });
       if (saved) {
+        clearPendingAiDraft();
         lastSavedPayloadRef.current = currentPayload;
         setSyncStatus('synced');
       } else {
@@ -402,6 +450,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       setCreatedTasks(savedList);
       hasCompletedRef.current = false;
       setStep('success');
+      clearPendingAiDraft();
       showSuccessToast(
         savedList.length === 1
           ? 'Task added to your list'
@@ -479,6 +528,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     setShowDiscardConfirm(false);
     resetAllInstructions();
     setSyncStatus('idle');
+    clearPendingAiDraft();
     await deleteAiDraftState();
     setTimeout(() => {
       isDeletingRef.current = false;

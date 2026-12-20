@@ -9,14 +9,16 @@ import { fetchAiDraftState, fetchManualDraftState, countRawTextTasks } from '@/l
 
 interface NewTaskModalProps {
   defaultFilters: TaskFilters;
+  initialMode?: Mode;
+  onModeChange?: (mode: Mode) => void;
   onClose: () => void;
   onSaved: () => void;
 }
 
 type Mode = null | 'manual' | 'ai';
 
-export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTaskModalProps) {
-  const [mode, setMode] = useState<Mode>(null);
+export default function NewTaskModal({ defaultFilters, initialMode = null, onModeChange, onClose, onSaved }: NewTaskModalProps) {
+  const [mode, setModeState] = useState<Mode>(initialMode);
   const [manualDraftCount, setManualDraftCount] = useState<number>(0);
   const [initialManualDrafts, setInitialManualDrafts] = useState<any[] | null>(null);
   const [hasAiDraft, setHasAiDraft] = useState(false);
@@ -28,6 +30,15 @@ export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTa
   const isProcessingRef = useRef(false);
   isProcessingRef.current = isProcessing;
 
+  const setMode = useCallback((nextMode: Mode) => {
+    setModeState(nextMode);
+    onModeChange?.(nextMode);
+  }, [onModeChange]);
+
+  useEffect(() => {
+    setModeState(initialMode);
+  }, [initialMode]);
+
   const handleCloseModal = useCallback(() => {
     if (isProcessingRef.current) return;
     onClose();
@@ -38,7 +49,7 @@ export default function NewTaskModal({ defaultFilters, onClose, onSaved }: NewTa
     setMode(null);
     setManualSyncStatus('idle');
     setIsProcessing(false);
-  }, []);
+  }, [setMode]);
 
   useEffect(() => {
     setMounted(true);
