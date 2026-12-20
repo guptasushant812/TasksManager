@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Check, Copy, Globe, RefreshCw, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { showSuccessToast } from '@/lib/toast';
 import {
   copyToClipboard,
   getDefaultCustomISTInput,
@@ -57,6 +58,7 @@ export default function PublicAccessSection({
       onPublicUpdated(updated);
       if (!updated.isEnabled) setCreatedTemp(null);
       await onRefreshAll();
+      showSuccessToast(updated.isEnabled ? 'Public access enabled' : 'Public access disabled');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to update public access.');
     } finally {
@@ -72,6 +74,8 @@ export default function PublicAccessSection({
       });
       onPublicUpdated(updated);
       setConfirmRegen(false);
+      await onRefreshAll();
+      showSuccessToast('Lifetime public link regenerated');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to regenerate lifetime link.');
     } finally {
@@ -117,6 +121,7 @@ export default function PublicAccessSection({
       });
       setCreatedTemp(created);
       await onRefreshAll();
+      showSuccessToast('Temporary link created');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to create temporary link.');
     } finally {
@@ -259,6 +264,7 @@ export default function PublicAccessSection({
                 onClick={async () => {
                   if (publicLink.shareUrl && (await copyToClipboard(publicLink.shareUrl))) {
                     setCopiedLifetime(true);
+                    showSuccessToast('Public link copied to clipboard');
                     setTimeout(() => setCopiedLifetime(false), 2000);
                   }
                 }}

@@ -18,8 +18,9 @@ import {
 } from 'lucide-react';
 import { useTaskContext } from '@/context/TaskContext';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { lockSession } from '@/lib/sessionManager';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 
 interface HeaderProps {
   filters: TaskFilters;
@@ -44,29 +45,13 @@ const DEFAULT_NOTIF_PREFS: NotificationPreferences = {
 
 export default function Header({ filters, onTaskCreated }: HeaderProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const isSharePage = pathname === '/sharing';
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const { shouldRender: showNotifDropdown, isClosing: notifClosing } = useAnimatedPresence(notifOpen, 150);
+  const { shouldRender: showProfileDropdown, isClosing: profileClosing } = useAnimatedPresence(profileOpen, 150);
   const [notifPreferences, setNotifPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIF_PREFS);
-  const [globalToast, setGlobalToast] = useState<string | null>(null);
-  const globalToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const handleToast = (e: Event) => {
-      const msg = (e as CustomEvent<{ message?: string }>).detail?.message;
-      if (!msg) return;
-      if (globalToastTimerRef.current) clearTimeout(globalToastTimerRef.current);
-      setGlobalToast(msg);
-      globalToastTimerRef.current = setTimeout(() => {
-        setGlobalToast(null);
-        globalToastTimerRef.current = null;
-      }, 3500);
-    };
-    window.addEventListener('app:toast', handleToast);
-    return () => {
-      window.removeEventListener('app:toast', handleToast);
-      if (globalToastTimerRef.current) clearTimeout(globalToastTimerRef.current);
-    };
-  }, []);
 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -226,16 +211,16 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
       <header className="app-header sticky top-0 z-40">
         <div className="header-actions">
           <div className="header-actions-group">
-            <button
-              type="button"
-              className="header-btn header-btn-share"
-              onClick={() => router.push('/sharing')}
+            <Link
+              href="/sharing"
+              className={`header-btn header-btn-share${isSharePage ? ' is-active' : ''}`}
               title="Share & Access Management"
               aria-label="Share & Access Management"
+              aria-current={isSharePage ? 'page' : undefined}
             >
               <Share2 className="header-share-icon" style={{ width: 15, height: 15, strokeWidth: 2.5, flexShrink: 0 }} />
               <span className="header-share-text">Share</span>
-            </button>
+            </Link>
 
             <button
               id="btn-new-task"
@@ -272,9 +257,10 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
                 )}
               </button>
 
-              {notifOpen && (
+              {showNotifDropdown && (
                 <div
                   className="header-notif-dropdown"
+                  data-closing={notifClosing ? 'true' : 'false'}
                   role="region"
                   aria-label="Notification Center"
                 >
@@ -500,9 +486,10 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
               SG
             </button>
 
-            {profileOpen && (
+            {showProfileDropdown && (
               <div
-                className="animate-slide-down"
+                className="header-profile-dropdown animate-slide-down"
+                data-closing={profileClosing ? 'true' : 'false'}
                 style={{
                   position: 'absolute',
                   right: 0,
@@ -642,26 +629,6 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
           onClose={closeNewTaskModal}
           onSaved={() => { closeNewTaskModal(); onTaskCreated(); }}
         />
-      )}
-
-      {globalToast && (
-        <div className="app-toast app-toast-success" role="status" aria-live="polite" style={{ zIndex: 1400 }}>
-          <div className="app-toast-icon">
-            <CheckCircle2 style={{ width: 16, height: 16 }} />
-          </div>
-          <span className="app-toast-text">{globalToast}</span>
-          <button
-            type="button"
-            className="app-toast-dismiss"
-            onClick={() => {
-              if (globalToastTimerRef.current) clearTimeout(globalToastTimerRef.current);
-              setGlobalToast(null);
-            }}
-            aria-label="Dismiss notification"
-          >
-            <X style={{ width: 14, height: 14 }} />
-          </button>
-        </div>
       )}
     </>
   );

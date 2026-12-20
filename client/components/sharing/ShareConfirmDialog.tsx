@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 
 interface ShareConfirmDialogProps {
   open: boolean;
@@ -24,6 +25,8 @@ export default function ShareConfirmDialog({
   onConfirm,
   onCancel,
 }: ShareConfirmDialogProps) {
+  const { shouldRender, isClosing } = useAnimatedPresence(open, 180);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -35,17 +38,19 @@ export default function ShareConfirmDialog({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, loading, onCancel]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!shouldRender || typeof document === 'undefined') return null;
 
   const isDanger = variant === 'danger';
 
   return createPortal(
     <div
       className="share-modal-overlay"
+      data-closing={isClosing ? 'true' : 'false'}
       style={{ zIndex: 1300 }}
     >
       <div
         className="share-modal-box"
+        data-closing={isClosing ? 'true' : 'false'}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="share-confirm-title"

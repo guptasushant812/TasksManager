@@ -6,6 +6,7 @@ import ManualTaskForm, { SyncStatus } from './ManualTaskForm';
 import AiInputForm from './AiInputForm';
 import { PenLine, Sparkles, X, ArrowLeft, RefreshCw, CloudCheck, CheckCircle2 } from 'lucide-react';
 import { fetchAiDraftState, fetchManualDraftState, countRawTextTasks } from '@/lib/aiDraftService';
+import { useAnimatedClose } from '@/hooks/useAnimatedPresence';
 
 interface NewTaskModalProps {
   defaultFilters: TaskFilters;
@@ -29,6 +30,7 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
   const [isProcessing, setIsProcessing] = useState(false);
   const isProcessingRef = useRef(false);
   isProcessingRef.current = isProcessing;
+  const { isClosing, triggerClose } = useAnimatedClose(onClose, 180);
 
   const setMode = useCallback((nextMode: Mode) => {
     setModeState(nextMode);
@@ -41,8 +43,8 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
 
   const handleCloseModal = useCallback(() => {
     if (isProcessingRef.current) return;
-    onClose();
-  }, [onClose]);
+    triggerClose();
+  }, [triggerClose]);
 
   const handleBackToSelection = useCallback(() => {
     if (isProcessingRef.current) return;
@@ -116,9 +118,10 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
   if (!mounted || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="modal-overlay">
+    <div className="modal-overlay" data-closing={isClosing ? 'true' : 'false'}>
       <div 
         className="modal-box new-task-modal-box animate-slide-up" 
+        data-closing={isClosing ? 'true' : 'false'}
         style={{ 
           width: '100%',
           maxWidth: mode ? 820 : 540, 

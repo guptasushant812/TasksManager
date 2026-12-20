@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 import {
   copyToClipboard,
   getDefaultCustomISTInput,
@@ -43,6 +44,11 @@ export default function TemporaryLinkDetailsModal({
   onUpdated,
   onFeedback,
 }: TemporaryLinkDetailsModalProps) {
+  const { shouldRender, isClosing } = useAnimatedPresence(open && Boolean(link), 180);
+  const lastLinkRef = useRef<TemporaryShareLinkItem | null>(link);
+  if (link) lastLinkRef.current = link;
+  const activeLink = link || lastLinkRef.current;
+
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<TemporaryLinkHistoryResponse | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -92,9 +98,9 @@ export default function TemporaryLinkDetailsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, confirmAction, onClose]);
 
-  if (!open || !link || typeof document === 'undefined') return null;
+  if (!shouldRender || !activeLink || typeof document === 'undefined') return null;
 
-  const displayLink = history?.link || link;
+  const displayLink = history?.link || activeLink;
   const isActive = displayLink.effectiveStatus === 'active';
 
   const handleCopy = async () => {
@@ -179,9 +185,10 @@ export default function TemporaryLinkDetailsModal({
   };
 
   return createPortal(
-    <div className="share-modal-overlay" style={{ zIndex: 1200 }}>
+    <div className="share-modal-overlay" data-closing={isClosing ? 'true' : 'false'} style={{ zIndex: 1200 }}>
       <div
         className="share-modal-box"
+        data-closing={isClosing ? 'true' : 'false'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="temp-link-details-title"

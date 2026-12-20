@@ -21,7 +21,8 @@ import {
 import FollowUpPanel from '../follow-ups/FollowUpPanel';
 import FollowUpQuickAdd from '../follow-ups/FollowUpQuickAdd';
 import Link from 'next/link';
-import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, ArrowRight, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { showSuccessToast } from '@/lib/toast';
+import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, ArrowRight, X, AlertTriangle } from 'lucide-react';
 import TaskErrorState from '../ui/TaskErrorState';
 
 interface TaskTableProps {
@@ -684,6 +685,16 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const { filtersHydrated } = useTaskContext();
   const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
   const isTableLoading = loading || !filtersHydrated;
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+
+  useEffect(() => {
+    if (filtersHydrated && !loading) {
+      setHasLoadedOnce(true);
+    }
+  }, [filtersHydrated, loading]);
+
+  const showSkeleton = isTableLoading && !hasLoadedOnce;
+  const isUpdating = isTableLoading && hasLoadedOnce;
 
   useEffect(() => {
     onTotalCountChange?.(pagination?.total, isTableLoading);
@@ -721,20 +732,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
-  const [deleteSuccessMsg, setDeleteSuccessMsg] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const filterRef = useRef<HTMLDivElement>(null);
   const searchDebounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const showToast = useCallback((msg: string) => {
-    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    setDeleteSuccessMsg(msg);
-    toastTimeoutRef.current = setTimeout(() => {
-      setDeleteSuccessMsg(null);
-      toastTimeoutRef.current = undefined;
-    }, 3500);
+    showSuccessToast(msg);
   }, []);
 
   const tableLimit = isDashboard ? 5 : (filters.limit || 20);
@@ -816,12 +820,6 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
       }
     };
   }, [filtersHydrated, filters, refreshKey, fetchTasks, tableLimit]);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     if (!taskToDelete && !showBulkDeleteConfirm && !deleteErrorMsg) return;
@@ -1214,7 +1212,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
         </div>
       )}
 
-      <div className="glass task-table-wrapper" style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
+      <div className="glass task-table-wrapper" aria-busy={isTableLoading} style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
         {isTableLoading && (
           <div className="loading-bar">
             <div className="loading-bar-inner" />
@@ -1269,8 +1267,14 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {isTableLoading ? (
+              <tbody
+                style={
+                  isUpdating
+                    ? { opacity: 0.55, pointerEvents: 'none', transition: 'opacity 150ms ease' }
+                    : { transition: 'opacity 150ms ease' }
+                }
+              >
+                {showSkeleton ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <tr key={`skeleton-${i}`} className="skeleton-row">
                       <td colSpan={10} style={{ padding: '16px 24px' }}>
@@ -1412,7 +1416,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
           </div>
         )}
 
-        {!isTableLoading && (isDashboard ? tasks.slice(0, 5).length > 0 : tasks.length > 0) && (
+        {!showSkeleton && (isDashboard ? tasks.slice(0, 5).length > 0 : tasks.length > 0) && (
           isDashboard ? (
             <div className="task-dashboard-footer" style={{
               display: 'flex',
@@ -1788,26 +1792,6 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {deleteSuccessMsg && (
-        <div className="app-toast app-toast-success" role="status">
-          <div className="app-toast-icon">
-            <CheckCircle2 style={{ width: 16, height: 16 }} />
-          </div>
-          <span className="app-toast-text">{deleteSuccessMsg}</span>
-          <button
-            type="button"
-            className="app-toast-dismiss"
-            onClick={() => {
-              if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-              setDeleteSuccessMsg(null);
-            }}
-            aria-label="Dismiss toast"
-          >
-            <X style={{ width: 14, height: 14 }} />
-          </button>
         </div>
       )}
     </div>

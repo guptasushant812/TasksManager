@@ -6,6 +6,7 @@ import { TaskFilters, Priority, WorkStatus } from '@/types/task';
 import { X, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
 import { getGivenBySuggestions } from '@/lib/normalizeGivenBy';
 import { useGivenByOptions } from '@/hooks/useGivenByOptions';
+import { useAnimatedClose } from '@/hooks/useAnimatedPresence';
 
 interface FilterSortPanelProps {
   filters: TaskFilters;
@@ -56,8 +57,9 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
   isDirtyRef.current = isDirty;
   const showDiscardConfirmRef = useRef(showDiscardConfirm);
   showDiscardConfirmRef.current = showDiscardConfirm;
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const { isClosing, triggerClose } = useAnimatedClose(onClose, 200);
+  const onCloseRef = useRef(triggerClose);
+  onCloseRef.current = triggerClose;
 
   const requestClose = () => {
     if (isDirtyRef.current) {
@@ -93,7 +95,7 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
   function apply() {
     if (dateRangeError) return;
     onFiltersChange({ ...local, page: 1 });
-    onClose();
+    triggerClose();
   }
 
   function reset() {
@@ -129,6 +131,7 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
       aria-modal="true"
       aria-labelledby="filter-sort-title"
       className="filter-sort-overlay animate-fade-in"
+      data-closing={isClosing ? 'true' : 'false'}
     >
       {showDiscardConfirm && (
         <div
@@ -199,7 +202,7 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
         </div>
       )}
 
-      <div className="filter-sort-drawer animate-slide-left">
+      <div className="filter-sort-drawer animate-slide-left" data-closing={isClosing ? 'true' : 'false'}>
         <div className="filter-sort-header">
           <h3 id="filter-sort-title" className="filter-sort-title">
             Filter & Sort

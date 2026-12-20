@@ -4,6 +4,13 @@ import { Activity, Link2, Plus, Users, X } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import { useTaskContext } from '@/context/TaskContext';
 import { apiFetch } from '@/lib/api';
+import { showSuccessToast } from '@/lib/toast';
+import {
+  getCachedSharingState,
+  invalidateSharingCache,
+  setCachedSharingState,
+  updateCachedPublicLink,
+} from '@/lib/sharingCache';
 import {
   PublicLinkConfig,
   RecipientItem,
@@ -21,14 +28,14 @@ import TemporaryLinkDetailsModal from '@/components/sharing/TemporaryLinkDetails
 
 export default function SharingPage() {
   const { filters, handleTaskCreated } = useTaskContext();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedSharingState());
   const [error, setError] = useState<string | null>(null);
   const [existingMatch, setExistingMatch] = useState<RecipientItem | null>(null);
 
-  const [publicLink, setPublicLink] = useState<PublicLinkConfig | null>(null);
-  const [stats, setStats] = useState<SharingStats | null>(null);
-  const [recipients, setRecipients] = useState<RecipientItem[]>([]);
-  const [temporaryLinks, setTemporaryLinks] = useState<TemporaryShareLinkItem[]>([]);
+  const [publicLink, setPublicLink] = useState<PublicLinkConfig | null>(() => getCachedSharingState()?.publicLink ?? null);
+  const [stats, setStats] = useState<SharingStats | null>(() => getCachedSharingState()?.stats ?? null);
+  const [recipients, setRecipients] = useState<RecipientItem[]>(() => getCachedSharingState()?.recipients ?? []);
+  const [temporaryLinks, setTemporaryLinks] = useState<TemporaryShareLinkItem[]>(() => getCachedSharingState()?.temporaryLinks ?? []);
   const [activeTab, setActiveTab] = useState<'recipients' | 'temporary_links' | 'sessions_audit'>('recipients');
   const [showAddRecipient, setShowAddRecipient] = useState(false);
 
@@ -41,7 +48,10 @@ export default function SharingPage() {
   >(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (invalidate = false) => {
+    if (invalidate) {
+      invalidateSharingCache();
+    }
     try {
       const [configRes, recRes, tempRes] = await Promise.all([
         apiFetch<SharingConfigResponse>('/api/sharing/config'),
@@ -52,6 +62,12 @@ export default function SharingPage() {
       setStats(configRes.stats);
       setRecipients(recRes);
       setTemporaryLinks(tempRes);
+      setCachedSharingState({
+        publicLink: configRes.publicLink,
+        stats: configRes.stats,
+        recipients: recRes,
+        temporaryLinks: tempRes,
+      });
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load sharing settings.');
@@ -63,6 +79,15 @@ export default function SharingPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const refreshAfterMutation = useCallback(async () => {
+    await loadAll(true);
+  }, [loadAll]);
+
+  const handlePublicUpdated = useCallback((updated: PublicLinkConfig) => {
+    setPublicLink(updated);
+    updateCachedPublicLink(updated);
+  }, []);
 
   const handleConfirmRevoke = async () => {
     if (!revokeConfirm) return;
@@ -78,8 +103,10 @@ export default function SharingPage() {
         method: 'POST',
         body: { reason: 'Revoked by owner' },
       });
+      const revokedType = revokeConfirm.type === 'recipient' ? 'Recipient access revoked' : 'Temporary link revoked';
       setRevokeConfirm(null);
-      await loadAll();
+      await loadAll(true);
+      showSuccessToast(revokedType);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to revoke access.');
     } finally {
@@ -87,7 +114,11 @@ export default function SharingPage() {
     }
   };
 
-  const handleFeedback = useCallback((_type: 'success' | 'error', msg: string) => {
+  const handleFeedback = useCallback((type: 'success' | 'error', msg: string) => {
+    if (type === 'success') {
+      showSuccessToast(msg);
+      return;
+    }
     setError(msg);
   }, []);
 
@@ -379,8 +410,8 @@ export default function SharingPage() {
 
           <PublicAccessSection
             publicLink={publicLink}
-            onPublicUpdated={setPublicLink}
-            onRefreshAll={loadAll}
+            onPublicUpdated={handlePublicUpdated}
+            onRefreshAll={refreshAfterMutation}
             onError={(msg) => setError(msg)}
           />
 
@@ -489,7 +520,7 @@ export default function SharingPage() {
                   recipients={recipients}
                   showAddForm={showAddRecipient}
                   onCloseAddForm={() => setShowAddRecipient(false)}
-                  onRefreshAll={loadAll}
+                  onRefreshAll={refreshAfterMutation}
                   onOpenDetails={setDetailsRecipient}
                   onRequestRevoke={(item) => setRevokeConfirm({ type: 'recipient', item })}
                   onError={(msg, match) => {
@@ -506,7 +537,7 @@ export default function SharingPage() {
                 />
               ) : (
                 <LiveSessionsAuditSection
-                  onRefreshAll={loadAll}
+                  onRefreshAll={refreshAfterMutation}
                   onError={handleError}
                 />
               )}
@@ -538,7 +569,7 @@ export default function SharingPage() {
         open={detailsRecipient !== null}
         recipient={detailsRecipient}
         onClose={() => setDetailsRecipient(null)}
-        onUpdated={loadAll}
+        onUpdated={refreshAfterMutation}
         onFeedback={handleFeedback}
       />
 
@@ -547,7 +578,7 @@ export default function SharingPage() {
         link={detailsTempLink}
         publicEnabled={publicEnabled}
         onClose={() => setDetailsTempLink(null)}
-        onUpdated={loadAll}
+        onUpdated={refreshAfterMutation}
         onFeedback={handleFeedback}
       />
         </div>

@@ -11,6 +11,7 @@ import { showSuccessToast } from '@/lib/toast';
 import ExportMenu from '../tasks/ExportMenu';
 import { ArrowLeft, Plus, Trash2, X, ChevronDown, ChevronUp, User, Calendar, AlertCircle, FileText } from 'lucide-react';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
+import { useAnimatedClose } from '@/hooks/useAnimatedPresence';
 
 interface FollowUpPanelProps {
   task: Task;
@@ -80,6 +81,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [showFullDesc, setShowFullDesc] = useState(false);
+  const { isClosing, triggerClose } = useAnimatedClose(onClose, 200);
 
   useEffect(() => {
     fetchFollowUps();
@@ -101,7 +103,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
         if (showForm) {
           return;
         }
-        onClose();
+        triggerClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -110,7 +112,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose, deleteTarget, deleting, showForm]);
+  }, [triggerClose, deleteTarget, deleting, showForm]);
 
   const activeCount = followUps.filter((fu) => !fu.isDeleted).length;
 
@@ -204,12 +206,18 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
 
   return (
     <>
-      <div className="fu-panel-backdrop" />
+      <div className="fu-panel-backdrop" data-closing={isClosing ? 'true' : 'false'} />
 
-      <div className="fu-panel fu-panel-redesign" role="dialog" aria-modal="true" aria-label={`Follow-Up History for ${task.taskId}`}>
+      <div
+        className="fu-panel fu-panel-redesign"
+        data-closing={isClosing ? 'true' : 'false'}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Follow-Up History for ${task.taskId}`}
+      >
         <div className="fu-panel-header">
           <button
-            onClick={onClose}
+            onClick={triggerClose}
             className="fu-panel-back-btn"
             title="Back to workspace"
             aria-label="Back"

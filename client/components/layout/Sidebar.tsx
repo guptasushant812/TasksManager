@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { LayoutDashboard, CheckSquare, PhoneCall, Share2, Settings, HelpCircle, Menu, X } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 
 interface NavItem {
   label: string;
@@ -27,6 +28,7 @@ const BOTTOM_ITEMS: NavItem[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { shouldRender: showMobileBackdrop, isClosing: backdropClosing } = useAnimatedPresence(mobileOpen, 180);
 
   // Close mobile drawer when route changes
   useEffect(() => {
@@ -62,9 +64,10 @@ export default function Sidebar() {
         </button>
       )}
 
-      {mobileOpen && (
+      {showMobileBackdrop && (
         <div
           className="sidebar-mobile-overlay lg:hidden"
+          data-closing={backdropClosing ? 'true' : 'false'}
           onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
@@ -141,6 +144,7 @@ export default function Sidebar() {
                   key={item.href}
                   href={item.href}
                   className={`nav-item ${isActive ? 'active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => setMobileOpen(false)}
                   {...(item.nofollow ? { rel: 'nofollow' } : {})}
                 >
@@ -161,6 +165,7 @@ export default function Sidebar() {
                   key={item.href}
                   href={item.href}
                   className={`nav-item ${isActive ? 'active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => setMobileOpen(false)}
                   {...(item.nofollow ? { rel: 'nofollow' } : {})}
                 >

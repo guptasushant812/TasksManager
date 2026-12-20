@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 import { copyToClipboard, formatDisplayIp } from '@/lib/sharingUtils';
 import {
   AuditEvent,
@@ -58,6 +59,11 @@ export default function RecipientDetailsModal({
   onUpdated,
   onFeedback,
 }: RecipientDetailsModalProps) {
+  const { shouldRender, isClosing } = useAnimatedPresence(open && Boolean(recipient), 180);
+  const lastRecipientRef = useRef<RecipientItem | null>(recipient);
+  if (recipient) lastRecipientRef.current = recipient;
+  const activeRecipient = recipient || lastRecipientRef.current;
+
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<RecipientHistoryResponse | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -116,9 +122,9 @@ export default function RecipientDetailsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, confirmAction, accessModalMode, onClose]);
 
-  if (!open || !recipient || typeof document === 'undefined') return null;
+  if (!shouldRender || !activeRecipient || typeof document === 'undefined') return null;
 
-  const displayRecipient = history?.recipient || recipient;
+  const displayRecipient = history?.recipient || activeRecipient;
   const activeSessions = (history?.sessions || []).filter((s) => s.status === 'active');
   const isRevokedOrExpired =
     displayRecipient.effectiveStatus === 'revoked' ||
@@ -232,9 +238,10 @@ export default function RecipientDetailsModal({
   };
 
   return createPortal(
-    <div className="share-modal-overlay" style={{ zIndex: 1200 }}>
+    <div className="share-modal-overlay" data-closing={isClosing ? 'true' : 'false'} style={{ zIndex: 1200 }}>
       <div
         className="share-modal-box"
+        data-closing={isClosing ? 'true' : 'false'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="recipient-details-title"

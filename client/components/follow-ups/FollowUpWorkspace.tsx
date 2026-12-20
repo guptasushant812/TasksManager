@@ -406,10 +406,21 @@ const SORT_LABELS: Record<string, string> = {
 export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey, filtersReady = true, onTotalCountChange }: FollowUpWorkspaceProps) {
   const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteManyTasks } = useTasks();
   const { settings } = useEscalation();
+  const isWorkspaceLoading = loading || !filtersReady;
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   useEffect(() => {
-    onTotalCountChange?.(pagination?.total, loading || !filtersReady);
-  }, [onTotalCountChange, pagination?.total, loading, filtersReady]);
+    if (filtersReady && !loading) {
+      setHasLoadedOnce(true);
+    }
+  }, [filtersReady, loading]);
+
+  const showSkeleton = isWorkspaceLoading && !hasLoadedOnce;
+  const isUpdating = isWorkspaceLoading && hasLoadedOnce;
+
+  useEffect(() => {
+    onTotalCountChange?.(pagination?.total, isWorkspaceLoading);
+  }, [onTotalCountChange, pagination?.total, isWorkspaceLoading]);
 
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -832,8 +843,8 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
         </div>
       )}
 
-      <div className="glass" style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
-        {loading && (
+      <div className="glass" aria-busy={isWorkspaceLoading} style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
+        {isWorkspaceLoading && (
           <div className="loading-bar">
             <div className="loading-bar-inner" />
           </div>
@@ -942,8 +953,14 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
                     ))}
                   </tr>
                 </thead>
-                <tbody>
-                  {loading
+                <tbody
+                  style={
+                    isUpdating
+                      ? { opacity: 0.55, pointerEvents: 'none', transition: 'opacity 150ms ease' }
+                      : { transition: 'opacity 150ms ease' }
+                  }
+                >
+                  {showSkeleton
                     ? Array.from({ length: 5 }).map((_, i) => (
                         <tr key={`fu-skel-${i}`} className="skeleton-row">
                           <td colSpan={6} style={{ padding: '16px 20px' }}>
@@ -969,8 +986,17 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
               </table>
             </div>
 
-            {!loading && (
-              <div className="fu-mobile-cards" style={{ display: 'none', flexDirection: 'column', gap: 12, padding: 12 }}>
+            {!showSkeleton && (
+              <div
+                className="fu-mobile-cards"
+                style={{
+                  display: 'none',
+                  flexDirection: 'column',
+                  gap: 12,
+                  padding: 12,
+                  ...(isUpdating ? { opacity: 0.55, pointerEvents: 'none', transition: 'opacity 150ms ease' } : { transition: 'opacity 150ms ease' }),
+                }}
+              >
                 {tasks.map((task) => (
                 <FollowUpCard
                   key={task._id}
