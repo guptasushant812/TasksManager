@@ -371,7 +371,7 @@ export default function PublicStatusTokenPage() {
           flex: 1,
           display: 'flex',
           opacity: isClosing ? 0 : 1,
-          transform: isClosing ? 'scale(0.985)' : 'scale(1)',
+          transform: isClosing ? 'scale(0.985)' : 'none',
           transition: 'opacity 0.2s ease, transform 0.2s ease',
         }}
       >
@@ -398,7 +398,7 @@ export default function PublicStatusTokenPage() {
         flex: 1,
         display: 'flex',
         opacity: isClosing ? 0 : 1,
-        transform: isClosing ? 'scale(0.985)' : 'scale(1)',
+        transform: isClosing ? 'scale(0.985)' : 'none',
         transition: 'opacity 0.2s ease, transform 0.2s ease',
       }}
     >
