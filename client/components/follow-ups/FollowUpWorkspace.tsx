@@ -381,6 +381,7 @@ interface FollowUpWorkspaceProps {
   onFiltersChange: (f: Partial<TaskFilters>) => void;
   refreshKey: number;
   filtersReady?: boolean;
+  onTotalCountChange?: (total: number | undefined, loading: boolean) => void;
 }
 
 const SORTABLE_COLUMNS: { key: string; label: string; width?: string }[] = [
@@ -402,9 +403,13 @@ const SORT_LABELS: Record<string, string> = {
   createdAt: 'Created At',
 };
 
-export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey, filtersReady = true }: FollowUpWorkspaceProps) {
+export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey, filtersReady = true, onTotalCountChange }: FollowUpWorkspaceProps) {
   const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteManyTasks } = useTasks();
   const { settings } = useEscalation();
+
+  useEffect(() => {
+    onTotalCountChange?.(pagination?.total, loading || !filtersReady);
+  }, [onTotalCountChange, pagination?.total, loading, filtersReady]);
 
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);

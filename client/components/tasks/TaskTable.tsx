@@ -30,6 +30,7 @@ interface TaskTableProps {
   refreshKey: number;
   mode?: 'tasks' | 'follow-ups';
   isDashboard?: boolean;
+  onTotalCountChange?: (total: number | undefined, loading: boolean) => void;
 }
 
 const SORT_COLUMNS: { key: string; label: string }[] = [
@@ -679,10 +680,14 @@ function getEmptyStateConfig({
   };
 }
 
-export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false }: TaskTableProps) {
+export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false, onTotalCountChange }: TaskTableProps) {
   const { filtersHydrated } = useTaskContext();
   const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
   const isTableLoading = loading || !filtersHydrated;
+
+  useEffect(() => {
+    onTotalCountChange?.(pagination?.total, isTableLoading);
+  }, [onTotalCountChange, pagination?.total, isTableLoading]);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showFilter, setShowFilter] = useState(false);

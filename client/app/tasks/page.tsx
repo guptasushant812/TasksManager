@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTaskContext } from '@/context/TaskContext';
 import Header from '@/components/layout/Header';
@@ -17,6 +17,15 @@ function TasksPageContent() {
     handleTaskCreated,
     availableYears,
   } = useTaskContext();
+
+  const [totalCountState, setTotalCountState] = useState<{ total?: number; loading: boolean }>({
+    total: undefined,
+    loading: true,
+  });
+
+  const handleTotalCountChange = useCallback((total: number | undefined, loading: boolean) => {
+    setTotalCountState({ total, loading });
+  }, []);
 
   const searchString = searchParams.toString();
 
@@ -80,6 +89,8 @@ function TasksPageContent() {
             filters={taskFilters}
             onFiltersChange={handleTaskFiltersChange}
             availableYears={availableYears}
+            totalTasks={totalCountState.total}
+            totalTasksLoading={totalCountState.loading}
           />
         </section>
 
@@ -88,6 +99,7 @@ function TasksPageContent() {
             filters={taskFilters}
             onFiltersChange={handleTaskFiltersChange}
             refreshKey={refreshKey}
+            onTotalCountChange={handleTotalCountChange}
           />
         </section>
       </main>

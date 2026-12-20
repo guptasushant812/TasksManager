@@ -84,6 +84,15 @@ function FollowUpsPageContent() {
     });
   }, [searchString]);
 
+  const [totalCountState, setTotalCountState] = useState<{ total?: number; loading: boolean }>({
+    total: undefined,
+    loading: true,
+  });
+
+  const handleTotalCountChange = useCallback((total: number | undefined, loading: boolean) => {
+    setTotalCountState({ total, loading });
+  }, []);
+
   const handleFiltersChange = useCallback((partial: Partial<TaskFilters>) => {
     setLocalFilters((prev) => ({ ...prev, ...partial }));
   }, []);
@@ -110,6 +119,8 @@ function FollowUpsPageContent() {
             onFiltersChange={handleFiltersChange}
             availableYears={availableYears}
             entityName="follow-ups"
+            totalTasks={totalCountState.total}
+            totalTasksLoading={totalCountState.loading}
           />
         </section>
 
@@ -119,6 +130,7 @@ function FollowUpsPageContent() {
             onFiltersChange={handleFiltersChange}
             refreshKey={refreshKey}
             filtersReady={filtersHydrated}
+            onTotalCountChange={handleTotalCountChange}
           />
         </section>
       </main>
