@@ -14,6 +14,34 @@ test.describe('Header Navigation & Actions', () => {
         })
       );
     });
+
+    await page.route('**/api/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/summary') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            total: 0,
+            inProgress: 0,
+            pending: 0,
+            completed: 0,
+            overdueFollowUps: 0,
+            escalatedTasks: 0,
+            overdueItems: [],
+            escalatedItems: [],
+          }),
+        });
+      }
+      if (path === '/api/tasks') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: [], pagination: { page: 1, limit: 50, total: 0, pages: 1 } }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+    });
   });
 
   test('header components render with proper buttons and actions', async ({ page }) => {
