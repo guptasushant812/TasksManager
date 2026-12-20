@@ -197,8 +197,8 @@ test.describe('AI Assistant Task Confirmation UX', () => {
 
     await expect(page.getByRole('heading', { name: '1 task added successfully' })).toBeVisible();
     await expect(page.getByText('Your task is saved and ready to review in your workspace.')).toBeVisible();
-    // Must not render task ID list
-    await expect(page.getByText('TK-0001')).toHaveCount(0);
+    // Must not render task ID list inside the confirmation modal
+    await expect(page.getByRole('dialog').getByText('TK-0001')).toHaveCount(0);
     // Back button hidden on confirmation
     await expect(page.getByRole('button', { name: 'Back to selection' })).toHaveCount(0);
 

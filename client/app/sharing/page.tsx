@@ -58,6 +58,12 @@ export default function SharingPage() {
         apiFetch<RecipientItem[]>('/api/sharing/recipients'),
         apiFetch<TemporaryShareLinkItem[]>('/api/sharing/temporary-links'),
       ]);
+      if (!configRes || typeof configRes !== 'object' || !configRes.publicLink || !configRes.stats) {
+        throw new Error('Received an invalid sharing configuration response.');
+      }
+      if (!Array.isArray(recRes) || !Array.isArray(tempRes)) {
+        throw new Error('Received an invalid sharing access list response.');
+      }
       setPublicLink(configRes.publicLink);
       setStats(configRes.stats);
       setRecipients(recRes);

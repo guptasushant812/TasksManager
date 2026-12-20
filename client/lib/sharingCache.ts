@@ -44,6 +44,10 @@ export function getCachedSharingState(): SharingCacheEntry | null {
     sharingCache = null;
     return null;
   }
+  if (!Array.isArray(sharingCache.recipients) || !Array.isArray(sharingCache.temporaryLinks)) {
+    sharingCache = null;
+    return null;
+  }
   return sharingCache;
 }
 
@@ -54,6 +58,8 @@ export function setCachedSharingState(entry: Omit<SharingCacheEntry, 'cachedAt'>
   sharingCacheToken = token;
   sharingCache = {
     ...entry,
+    recipients: Array.isArray(entry.recipients) ? entry.recipients : [],
+    temporaryLinks: Array.isArray(entry.temporaryLinks) ? entry.temporaryLinks : [],
     cachedAt: Date.now(),
   };
 }
