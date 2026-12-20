@@ -2,10 +2,17 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Header Navigation & Actions', () => {
   test.beforeEach(async ({ page }) => {
-    // Unlock PasswordGate via localStorage before navigation
     await page.addInitScript(() => {
-      localStorage.setItem('lastActiveTime', Date.now().toString());
-      localStorage.setItem('isAppLocked', 'false');
+      localStorage.setItem(
+        'tasksmanager_session',
+        JSON.stringify({
+          token: 'e2e_header_token',
+          loginAt: 1700000000000,
+          lastActiveAt: Date.now(),
+          timeoutMsSnapshot: 900000,
+          passwordUpdatedAt: null,
+        })
+      );
     });
   });
 
