@@ -30,15 +30,76 @@ export function formatToIST(dateVal?: Date | string | number | null): string | n
   return `${day}-${month}-${year} ${hour}:${minute}:${second} ${dayPeriod} IST`;
 }
 
-export function toISTISOString(dateVal?: Date | string | number | null): string | null {
+function getISTOffsetString(d: Date): string {
+  const tzParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE,
+    timeZoneName: 'longOffset',
+  }).formatToParts(d);
+  const raw = tzParts.find(p => p.type === 'timeZoneName')?.value || 'GMT+05:30';
+  if (raw === 'GMT' || raw === 'UTC') return '+00:00';
+  return raw.replace(/^GMT/, '');
+}
+
+export function getISTDateParts(dateVal?: Date | string | number | null): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  millisecond: number;
+  offset: string;
+} | null {
   if (!dateVal) return null;
   const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
   if (isNaN(d.getTime())) return null;
 
-  const istOffsetMs = 5.5 * 60 * 60 * 1000;
-  const istTime = new Date(d.getTime() + istOffsetMs);
-  const iso = istTime.toISOString();
-  return iso.replace('Z', '+05:30');
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  const parts = formatter.formatToParts(d);
+  const getNum = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find(p => p.type === type)?.value || '0');
+
+  return {
+    year: getNum('year'),
+    month: getNum('month'),
+    day: getNum('day'),
+    hour: getNum('hour') % 24,
+    minute: getNum('minute'),
+    second: getNum('second'),
+    millisecond: d.getUTCMilliseconds(),
+    offset: getISTOffsetString(d),
+  };
+}
+
+export function getISTDateKey(dateVal?: Date | string | number | null): string | null {
+  const p = getISTDateParts(dateVal ?? new Date());
+  if (!p) return null;
+  return `${String(p.year).padStart(4, '0')}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+export function toISTISOString(dateVal?: Date | string | number | null): string | null {
+  const p = getISTDateParts(dateVal);
+  if (!p) return null;
+
+  const yyyy = String(p.year).padStart(4, '0');
+  const mm = String(p.month).padStart(2, '0');
+  const dd = String(p.day).padStart(2, '0');
+  const hh = String(p.hour).padStart(2, '0');
+  const min = String(p.minute).padStart(2, '0');
+  const ss = String(p.second).padStart(2, '0');
+  const ms = String(p.millisecond).padStart(3, '0');
+
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}.${ms}${p.offset}`;
 }
 
 export function nowIST(): string {

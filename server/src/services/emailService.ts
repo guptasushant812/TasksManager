@@ -187,3 +187,102 @@ export async function sendEscalationEmail(task: any, followUpCount: number, sett
     console.error('❌ Failed to send escalation email:', err);
   }
 }
+
+export interface EmailDeliveryResult {
+  status: 'sent' | 'failed' | 'not_configured';
+  messageId?: string;
+  error?: string;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export interface SendRecipientPinEmailParams {
+  recipientName: string;
+  recipientEmail: string;
+  pin: string;
+  accessUrl: string;
+  expiresAtIST?: string | null;
+  isRegenerated?: boolean;
+}
+
+export async function sendRecipientAccessPinEmail(
+  params: SendRecipientPinEmailParams
+): Promise<EmailDeliveryResult> {
+  if (!SMTP_USER || !SMTP_PASS) {
+    return {
+      status: 'not_configured',
+      error: 'SMTP credentials are not configured on the server.',
+    };
+  }
+
+  const safeName = escapeHtml(params.recipientName);
+  const safeEmail = escapeHtml(params.recipientEmail);
+  const safePin = escapeHtml(params.pin);
+  const safeUrl = escapeHtml(params.accessUrl);
+  const validityLabel = params.expiresAtIST ? escapeHtml(params.expiresAtIST) : 'Lifetime Access';
+  const subject = params.isRegenerated
+    ? 'TasksManager: Your New Shared Access PIN'
+    : 'TasksManager: Your Shared Workspace Access PIN';
+
+  const introText = params.isRegenerated
+    ? 'Your previous Access PIN has been replaced. Use your new reusable 4-digit Access PIN below to view the shared task board.'
+    : 'You have been granted read-only access to the TasksManager status board. Use your email address and reusable 4-digit Access PIN below to unlock access.';
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #1e293b; line-height: 1.6; background-color: #ffffff;">
+      <div style="background-color: #0f172a; padding: 22px 28px; border-radius: 8px 8px 0 0;">
+        <h2 style="color: #ffffff; margin: 0; font-size: 19px; font-weight: 600;">TasksManager Shared Access</h2>
+      </div>
+      <div style="padding: 28px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px;">
+        <p style="margin-top: 0; font-size: 15px;">Hello <strong>${safeName}</strong>,</p>
+        <p style="font-size: 14px; color: #334155;">${introText}</p>
+        <div style="margin: 22px 0; padding: 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; text-align: center;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; font-weight: 700;">Reusable 4-Digit Access PIN</div>
+          <div style="font-size: 30px; font-weight: 800; letter-spacing: 0.28em; color: #059669; margin: 8px 0;">${safePin}</div>
+          <div style="font-size: 12.5px; color: #475569;">Authorized Email: <strong>${safeEmail}</strong></div>
+          <div style="font-size: 12.5px; color: #475569; margin-top: 4px;">Valid Until: <strong>${validityLabel}</strong></div>
+        </div>
+        <div style="text-align: center; margin: 24px 0;">
+          <a href="${safeUrl}" style="display: inline-block; background-color: #10b981; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 11px 22px; border-radius: 6px;">Open Tasks Status Portal</a>
+        </div>
+        <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">
+          If the button does not work, copy this URL into your browser:<br />
+          <a href="${safeUrl}" style="color: #2563eb; word-break: break-all;">${safeUrl}</a>
+        </p>
+      </div>
+    </div>
+  `;
+
+  const text = [
+    `Hello ${params.recipientName},`,
+    '',
+    introText,
+    '',
+    `Authorized Email: ${params.recipientEmail}`,
+    `Reusable 4-Digit Access PIN: ${params.pin}`,
+    `Valid Until: ${params.expiresAtIST || 'Lifetime Access'}`,
+    `Access Portal: ${params.accessUrl}`,
+  ].join('\n');
+
+  try {
+    const info = await transporter.sendMail({
+      from: `"TasksManager Access" <${FROM_EMAIL}>`,
+      to: params.recipientEmail,
+      subject,
+      text,
+      html,
+    });
+    return { status: 'sent', messageId: info.messageId };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown SMTP delivery error';
+    console.error('[Email] Failed to deliver recipient Access PIN email:', message);
+    return { status: 'failed', error: message };
+  }
+}

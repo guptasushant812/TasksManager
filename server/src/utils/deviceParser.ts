@@ -8,21 +8,39 @@ export interface ParsedClientInfo {
   ipAddress: string;
 }
 
-export function extractClientIp(req: Request): string {
-  // Uses Express req.ip which honors app.set('trust proxy') settings
-  let rawIp = req.ip || req.socket?.remoteAddress || '127.0.0.1';
+function normalizeIp(raw: string): string {
+  let clean = raw.trim();
+  if (clean.startsWith('::ffff:')) {
+    clean = clean.slice(7);
+  }
+  if (clean === '::1' || clean === '0:0:0:0:0:0:0:1') {
+    return '127.0.0.1';
+  }
+  return clean;
+}
 
-  if (rawIp.startsWith('::ffff:')) {
-    rawIp = rawIp.slice(7);
+export function extractClientIp(req: Request): string {
+  const forwarded = req.headers?.['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    const first = normalizeIp(forwarded.split(',')[0] || '');
+    if (isIP(first) !== 0) {
+      return first;
+    }
+  } else if (Array.isArray(forwarded) && forwarded.length > 0) {
+    const first = normalizeIp((forwarded[0] || '').split(',')[0] || '');
+    if (isIP(first) !== 0) {
+      return first;
+    }
   }
 
+  const rawIp = normalizeIp(req.ip || req.socket?.remoteAddress || '127.0.0.1');
   if (isIP(rawIp) !== 0) {
     return rawIp;
   }
 
   const socketIp = req.socket?.remoteAddress;
   if (socketIp) {
-    const cleanSocketIp = socketIp.startsWith('::ffff:') ? socketIp.slice(7) : socketIp;
+    const cleanSocketIp = normalizeIp(socketIp);
     if (isIP(cleanSocketIp) !== 0) {
       return cleanSocketIp;
     }
@@ -44,8 +62,11 @@ export function parseClientInfo(
     ipAddress = extractClientIp(req);
   } else {
     userAgent = (userAgentOrReq as string) || '';
-    if (typeof fallbackIp === 'string' && isIP(fallbackIp.trim()) !== 0) {
-      ipAddress = fallbackIp.trim();
+    if (typeof fallbackIp === 'string') {
+      const normalized = normalizeIp(fallbackIp);
+      if (isIP(normalized) !== 0) {
+        ipAddress = normalized;
+      }
     }
   }
 

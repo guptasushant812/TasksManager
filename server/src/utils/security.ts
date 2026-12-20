@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 interface AttemptRecord {
   count: number;
@@ -22,7 +25,7 @@ setInterval(() => {
       ipAttemptStore.delete(ip);
     }
   }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 export function checkBruteForceLock(ip: string): { isLocked: boolean; remainingSeconds: number } {
   const now = Date.now();
@@ -149,21 +152,35 @@ export function generateSessionToken(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+function normalizeOriginValue(value?: string | null): string | null {
+  if (!value || typeof value !== 'string') return null;
+  const trimmed = value.trim().replace(/\/+$/, '');
+  return trimmed || null;
+}
+
+const extraOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((item) => normalizeOriginValue(item))
+  .filter((item): item is string => Boolean(item));
+
 const allowedOrigins = [
   'http://localhost:3000',
   'http://127.0.0.1:3000',
-  process.env.CLIENT_URL,
-].filter(Boolean) as string[];
+  'https://tasksmanagerweb.vercel.app',
+  normalizeOriginValue(process.env.CLIENT_URL),
+  normalizeOriginValue(process.env.APP_ORIGIN),
+  ...extraOrigins,
+].filter((item): item is string => Boolean(item));
 
 export function isOriginAllowed(origin?: string): boolean {
   if (!origin) return false;
   try {
+    const normalized = normalizeOriginValue(origin);
     const { hostname } = new URL(origin);
     if (
-      allowedOrigins.includes(origin) ||
+      (normalized && allowedOrigins.includes(normalized)) ||
       hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      hostname.endsWith('.vercel.app')
+      hostname === '127.0.0.1'
     ) {
       return true;
     }
@@ -182,3 +199,164 @@ export function getSessionCookieOptions(maxAge?: number) {
   };
 }
 
+export class ShareConfigError extends Error {
+  status: number;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShareConfigError';
+    this.status = 503;
+  }
+}
+
+let cachedDevSecret: Buffer | null = null;
+let warnedMissingShareSecret = false;
+
+const DEV_SECRET_FILE = path.join(os.tmpdir(), 'tasksmanager-dev-share-secret.key');
+
+export function isShareSecretConfigured(): boolean {
+  const raw = process.env.SHARE_SECRET || process.env.PIN_SECRET || process.env.SESSION_SECRET;
+  return Boolean(raw && raw.trim().length >= 16);
+}
+
+function getShareMasterKey(): Buffer {
+  const envSecret = process.env.SHARE_SECRET || process.env.PIN_SECRET || process.env.SESSION_SECRET;
+  if (envSecret && envSecret.trim().length >= 16) {
+    return crypto.createHash('sha256').update(envSecret.trim(), 'utf8').digest();
+  }
+
+  const isProd = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  if (isProd) {
+    throw new ShareConfigError(
+      'Sharing security secret is not configured. Set SHARE_SECRET or PIN_SECRET (minimum 16 characters).'
+    );
+  }
+
+  if (!cachedDevSecret) {
+    try {
+      if (fs.existsSync(DEV_SECRET_FILE)) {
+        const storedHex = fs.readFileSync(DEV_SECRET_FILE, 'utf8').trim();
+        if (/^[0-9a-f]{64}$/i.test(storedHex)) {
+          cachedDevSecret = Buffer.from(storedHex, 'hex');
+        }
+      }
+      if (!cachedDevSecret) {
+        const fresh = crypto.randomBytes(32);
+        fs.writeFileSync(DEV_SECRET_FILE, fresh.toString('hex'), { mode: 0o600 });
+        cachedDevSecret = fresh;
+      }
+    } catch {
+      cachedDevSecret = crypto.randomBytes(32);
+    }
+
+    if (!warnedMissingShareSecret) {
+      warnedMissingShareSecret = true;
+      console.warn('[Security] SHARE_SECRET/PIN_SECRET not set; using local temp dev key.');
+    }
+  }
+
+  return cachedDevSecret;
+}
+
+function deriveShareSubkey(purpose: 'pin-hmac' | 'share-token-hmac' | 'share-token-enc' | 'shared-session-hmac'): Buffer {
+  return crypto.createHmac('sha256', getShareMasterKey()).update(purpose, 'utf8').digest();
+}
+
+export function timingSafeHexEqual(aHex: string, bHex: string): boolean {
+  if (!aHex || !bHex || aHex.length !== bHex.length) return false;
+  if (!/^[0-9a-f]+$/i.test(aHex) || !/^[0-9a-f]+$/i.test(bHex)) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(aHex, 'hex'), Buffer.from(bHex, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+export function generateSecurePin(length: number = 4): string {
+  const safeLength = Number.isInteger(length) && length >= 4 && length <= 8 ? length : 4;
+  const max = 10 ** safeLength;
+  const num = crypto.randomInt(0, max);
+  return String(num).padStart(safeLength, '0');
+}
+
+export function generatePinSalt(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+export function hashRecipientPin(pin: string, recipientId: string, pinSalt: string): string {
+  const subkey = deriveShareSubkey('pin-hmac');
+  return crypto
+    .createHmac('sha256', subkey)
+    .update(`${recipientId}:${pinSalt}:${pin.trim()}`, 'utf8')
+    .digest('hex');
+}
+
+export function verifyRecipientPin(
+  pin: string,
+  recipientId: string,
+  pinSalt: string,
+  expectedHash: string
+): boolean {
+  if (!pin || !recipientId || !pinSalt || !expectedHash) return false;
+  const candidate = hashRecipientPin(pin, recipientId, pinSalt);
+  return timingSafeHexEqual(candidate, expectedHash);
+}
+
+export function generatePublicShareToken(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+export function hashPublicToken(rawToken: string): string {
+  const subkey = deriveShareSubkey('share-token-hmac');
+  return crypto.createHmac('sha256', subkey).update(rawToken.trim(), 'utf8').digest('hex');
+}
+
+export function encryptPublicToken(rawToken: string): string {
+  const subkey = deriveShareSubkey('share-token-enc');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', subkey, iv);
+  const encrypted = Buffer.concat([cipher.update(rawToken.trim(), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptPublicToken(ciphertext: string): string | null {
+  try {
+    const parts = ciphertext.split(':');
+    if (parts.length !== 3) return null;
+    const [ivHex, tagHex, contentHex] = parts;
+    const hexPattern = /^[0-9a-f]+$/i;
+    if (
+      ivHex.length !== 24 ||
+      tagHex.length !== 32 ||
+      contentHex.length === 0 ||
+      contentHex.length % 2 !== 0 ||
+      !hexPattern.test(ivHex) ||
+      !hexPattern.test(tagHex) ||
+      !hexPattern.test(contentHex)
+    ) {
+      return null;
+    }
+    const subkey = deriveShareSubkey('share-token-enc');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', subkey, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(contentHex, 'hex')),
+      decipher.final(),
+    ]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+export function maskTokenPreview(rawToken: string): string {
+  const clean = rawToken.trim();
+  if (clean.length <= 8) return '****';
+  return `${clean.slice(0, 4)}...${clean.slice(-4)}`;
+}
+
+export function hashSharedSessionToken(rawSessionToken: string): string {
+  const subkey = deriveShareSubkey('shared-session-hmac');
+  return crypto.createHmac('sha256', subkey).update(rawSessionToken.trim(), 'utf8').digest('hex');
+}
