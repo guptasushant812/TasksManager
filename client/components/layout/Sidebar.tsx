@@ -3,7 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { LayoutDashboard, CheckSquare, PhoneCall, Share2, Settings, HelpCircle, Menu, X } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 
 interface NavItem {
@@ -25,19 +25,55 @@ const BOTTOM_ITEMS: NavItem[] = [
   { label: 'Help', href: '/help', icon: HelpCircle },
 ];
 
+function isRouteActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  if (href === '/') return pathname === '/';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(true);
   const { shouldRender: showMobileBackdrop, isClosing: backdropClosing } = useAnimatedPresence(mobileOpen, 180);
 
-  // Close mobile drawer when route changes
+  const sidebarRef = useRef<HTMLElement>(null);
+  const toggleButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusOnCloseRef = useRef(false);
+
+  const closeDrawer = useCallback((restoreFocus: boolean) => {
+    restoreFocusOnCloseRef.current = restoreFocus;
+    setMobileOpen(false);
+  }, []);
+
+  // Track lg breakpoint so mobile modal/inert attributes never apply on desktop
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const syncBreakpoint = (matches: boolean) => {
+      setIsDesktop(matches);
+      if (matches) {
+        restoreFocusOnCloseRef.current = false;
+        setMobileOpen(false);
+      }
+    };
+
+    syncBreakpoint(mediaQuery.matches);
+    const handleChange = (e: MediaQueryListEvent) => syncBreakpoint(e.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  // Close mobile drawer when route changes without stealing focus back to toggle
+  useEffect(() => {
+    restoreFocusOnCloseRef.current = false;
     setMobileOpen(false);
   }, [pathname]);
 
   // Prevent background scroll when mobile drawer is open
   useEffect(() => {
-    if (mobileOpen) {
+    if (mobileOpen && !isDesktop) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
@@ -45,36 +81,102 @@ export default function Sidebar() {
     return () => {
       document.body.style.overflow = '';
     };
-  }, [mobileOpen]);
+  }, [mobileOpen, isDesktop]);
+
+  // Move focus into drawer on open and restore to toggle button on explicit close
+  useEffect(() => {
+    if (isDesktop) return;
+
+    if (mobileOpen) {
+      const frame = requestAnimationFrame(() => {
+        closeButtonRef.current?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    if (restoreFocusOnCloseRef.current) {
+      restoreFocusOnCloseRef.current = false;
+      toggleButtonRef.current?.focus();
+    }
+  }, [mobileOpen, isDesktop]);
+
+  // Handle Escape dismissal and Tab focus containment while mobile drawer is open
+  useEffect(() => {
+    if (!mobileOpen || isDesktop) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeDrawer(true);
+        return;
+      }
+
+      if (e.key !== 'Tab' || !sidebarRef.current) return;
+
+      const focusable = Array.from(
+        sidebarRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
+
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (e.shiftKey && (document.activeElement === first || !sidebarRef.current.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !sidebarRef.current.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, isDesktop, closeDrawer]);
 
   // Hide sidebar on public status pages and status 404s
   if (pathname === '/status' || pathname?.startsWith('/status/')) return null;
 
+  const isMobileDrawer = !isDesktop;
+  const isClosedMobileDrawer = isMobileDrawer && !mobileOpen;
+
   return (
     <>
-      {!mobileOpen && (
-        <button
-          type="button"
-          className="sidebar-mobile-toggle lg:hidden"
-          onClick={() => setMobileOpen(true)}
-          aria-label="Toggle navigation"
-          aria-expanded={false}
-        >
-          <Menu className="h-5 w-5" style={{ color: 'var(--text-primary)' }} />
-        </button>
-      )}
+      <button
+        ref={toggleButtonRef}
+        type="button"
+        className="sidebar-mobile-toggle lg:hidden"
+        onClick={() => setMobileOpen(true)}
+        aria-label="Open navigation"
+        aria-controls="app-sidebar-drawer"
+        aria-expanded={mobileOpen}
+        aria-hidden={mobileOpen ? true : undefined}
+        tabIndex={mobileOpen ? -1 : undefined}
+      >
+        <Menu className="h-5 w-5" style={{ color: 'var(--text-primary)' }} />
+      </button>
 
       {showMobileBackdrop && (
         <div
           className="sidebar-mobile-overlay lg:hidden"
           data-closing={backdropClosing ? 'true' : 'false'}
-          onClick={() => setMobileOpen(false)}
+          onClick={() => closeDrawer(true)}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`app-sidebar fixed inset-y-0 left-0 z-[70] transform transition-transform duration-200 ease-in-out lg:relative lg:translate-x-0 ${
+        id="app-sidebar-drawer"
+        ref={sidebarRef}
+        aria-label="Primary navigation"
+        role={isMobileDrawer && mobileOpen ? 'dialog' : undefined}
+        aria-modal={isMobileDrawer && mobileOpen ? true : undefined}
+        aria-hidden={isClosedMobileDrawer ? true : undefined}
+        inert={isClosedMobileDrawer ? true : undefined}
+        className={`app-sidebar fixed inset-y-0 left-0 z-[70] transform lg:relative lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -83,7 +185,7 @@ export default function Sidebar() {
             href="/"
             className="group/brand"
             style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none', flex: 1, minWidth: 0 }}
-            onClick={() => setMobileOpen(false)}
+            onClick={() => closeDrawer(false)}
           >
             <span
               className="relative flex items-center justify-center overflow-hidden"
@@ -123,9 +225,10 @@ export default function Sidebar() {
           </Link>
 
           <button
+            ref={closeButtonRef}
             type="button"
             className="sidebar-drawer-close lg:hidden"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => closeDrawer(true)}
             aria-label="Close navigation"
           >
             <X style={{ width: 18, height: 18 }} />
@@ -138,14 +241,14 @@ export default function Sidebar() {
           </div>
           <nav style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {NAV_ITEMS.map((item) => {
-              const isActive = pathname === item.href;
+              const isActive = isRouteActive(pathname, item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={`nav-item ${isActive ? 'active' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={() => setMobileOpen(false)}
+                  onClick={() => closeDrawer(false)}
                   {...(item.nofollow ? { rel: 'nofollow' } : {})}
                 >
                   <item.icon style={{ width: 18, height: 18 }} />
@@ -159,14 +262,14 @@ export default function Sidebar() {
         <div className="app-sidebar-bottom">
           <nav style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {BOTTOM_ITEMS.map((item) => {
-              const isActive = pathname === item.href;
+              const isActive = isRouteActive(pathname, item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={`nav-item ${isActive ? 'active' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={() => setMobileOpen(false)}
+                  onClick={() => closeDrawer(false)}
                   {...(item.nofollow ? { rel: 'nofollow' } : {})}
                 >
                   <item.icon style={{ width: 18, height: 18 }} />

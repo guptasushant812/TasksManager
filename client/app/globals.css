@@ -710,6 +710,11 @@ html:not(.dark) .brutalist-hover:active {
   transform: scale(0.98);
 }
 
+.nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .nav-item.active {
   background: var(--accent-subtle);
   color: var(--accent);
@@ -5300,7 +5305,7 @@ html:not(.dark) .label {
     position: fixed;
     top: 14px;
     left: 14px;
-    z-index: 75;
+    z-index: 65;
     width: 40px;
     height: 40px;
     border-radius: 10px;
@@ -5310,8 +5315,19 @@ html:not(.dark) .label {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     color: var(--text-primary);
+  }
+
+  .sidebar-mobile-toggle[aria-expanded="true"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sidebar-mobile-toggle:focus-visible,
+  .sidebar-drawer-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .dark .sidebar-mobile-toggle {
@@ -5451,6 +5467,7 @@ html:not(.dark) .label {
   .app-sidebar {
     width: min(280px, 85vw) !important;
     box-shadow: 0 0 50px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border);
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .app-sidebar .nav-item {
@@ -5522,10 +5539,21 @@ html:not(.dark) .label {
 @media (prefers-reduced-motion: reduce) {
 
   .app-sidebar,
+  .app-sidebar-brand span,
+  .app-sidebar-brand img,
+  .nav-item,
+  .sidebar-drawer-close,
   .sidebar-mobile-toggle,
   .sidebar-mobile-overlay {
     transition: none !important;
     animation: none !important;
+  }
+
+  .nav-item:hover,
+  .nav-item:active,
+  .sidebar-drawer-close:hover,
+  .sidebar-drawer-close:active {
+    transform: none !important;
   }
 }
 
