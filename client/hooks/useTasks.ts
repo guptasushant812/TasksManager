@@ -96,6 +96,7 @@ export function useTasks() {
         setTasks(cached.data);
         setPagination(cached.pagination);
       }
+      setLoading(false);
       setError(null);
       setErrorKind(null);
     }
@@ -142,7 +143,7 @@ export function useTasks() {
         }
       }
     } finally {
-      if (!effectiveSilent && mountedRef.current && reqId === requestIdRef.current && !controller.signal.aborted) {
+      if (mountedRef.current && reqId === requestIdRef.current && !controller.signal.aborted) {
         setLoading(false);
       }
     }
