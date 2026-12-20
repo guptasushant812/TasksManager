@@ -28,9 +28,23 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
   const [manualSyncStatus, setManualSyncStatus] = useState<SyncStatus>('idle');
   const [isManualRestoring, setIsManualRestoring] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isConfirmationView, setIsConfirmationView] = useState(false);
   const isProcessingRef = useRef(false);
   isProcessingRef.current = isProcessing;
-  const { isClosing, triggerClose } = useAnimatedClose(onClose, 180);
+  const hasPersistedTasksRef = useRef(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const { isClosing, triggerClose } = useAnimatedClose(
+    () => (hasPersistedTasksRef.current ? onSaved() : onClose()),
+    180
+  );
+
+  const handleConfirmationStateChange = useCallback((isConfirm: boolean, hasPersisted: boolean) => {
+    setIsConfirmationView(isConfirm);
+    if (hasPersisted) {
+      hasPersistedTasksRef.current = true;
+    }
+  }, []);
 
   const setMode = useCallback((nextMode: Mode) => {
     setModeState(nextMode);
@@ -47,14 +61,15 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
   }, [triggerClose]);
 
   const handleBackToSelection = useCallback(() => {
-    if (isProcessingRef.current) return;
+    if (isProcessingRef.current || isConfirmationView) return;
     setMode(null);
     setManualSyncStatus('idle');
     setIsProcessing(false);
-  }, [setMode]);
+  }, [setMode, isConfirmationView]);
 
   useEffect(() => {
     setMounted(true);
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -64,6 +79,25 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
         if (!isProcessingRef.current) {
           handleCloseModal();
         }
+        return;
+      }
+
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !modalRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modalRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -71,8 +105,19 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', handleKeyDown);
+      previousFocusRef.current?.focus?.();
     };
   }, [handleCloseModal]);
+
+  useEffect(() => {
+    if (!mounted || !modalRef.current) return;
+    if (!modalRef.current.contains(document.activeElement)) {
+      const firstFocusable = modalRef.current.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      (firstFocusable || modalRef.current).focus();
+    }
+  }, [mounted]);
 
   useEffect(() => {
     if (mode !== null) return;
@@ -120,11 +165,16 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
   return createPortal(
     <div className="modal-overlay" data-closing={isClosing ? 'true' : 'false'}>
       <div 
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-task-modal-title"
+        tabIndex={-1}
         className="modal-box new-task-modal-box animate-slide-up" 
         data-closing={isClosing ? 'true' : 'false'}
         style={{ 
           width: '100%',
-          maxWidth: mode ? 820 : 540, 
+          maxWidth: isConfirmationView ? 480 : mode ? 820 : 540, 
           margin: 'auto 0',
           marginInline: 0,
         }}
@@ -133,26 +183,30 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
         <div className="new-task-modal-header">
           {mode === null ? (
             <div>
-              <h2 className="new-task-modal-title">Create New Task</h2>
+              <h2 id="new-task-modal-title" className="new-task-modal-title">Create New Task</h2>
               <p className="new-task-modal-subtitle">
                 How do you want to create this task?
               </p>
             </div>
           ) : (
             <div className="new-task-modal-header-inline">
-              <button
-                type="button"
-                onClick={handleBackToSelection}
-                disabled={isProcessing}
-                className="new-task-back-btn"
-                title={isProcessing ? 'Please wait, request is processing…' : 'Back to selection'}
-                aria-label="Back to selection"
-              >
-                <ArrowLeft style={{ width: 14, height: 14 }} />
-                <span>Back</span>
-              </button>
-              <div className="new-task-modal-header-divider" />
-              <h2 className="new-task-modal-title">
+              {!isConfirmationView && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleBackToSelection}
+                    disabled={isProcessing}
+                    className="new-task-back-btn"
+                    title={isProcessing ? 'Please wait, request is processing…' : 'Back to selection'}
+                    aria-label="Back to selection"
+                  >
+                    <ArrowLeft style={{ width: 14, height: 14 }} />
+                    <span>Back</span>
+                  </button>
+                  <div className="new-task-modal-header-divider" />
+                </>
+              )}
+              <h2 id="new-task-modal-title" className="new-task-modal-title">
                 {mode === 'manual' && <><PenLine style={{ width: 16, height: 16 }} /> Manual Entry</>}
                 {mode === 'ai' && <><Sparkles style={{ width: 16, height: 16, color: 'var(--accent)' }} /> AI Assistant</>}
               </h2>
@@ -295,10 +349,11 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
           {mode === 'ai' && (
             <div className="animate-fade-in" style={{ height: '100%', minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
               <AiInputForm
-                onSaved={onSaved}
+                onSaved={triggerClose}
                 onCancel={onClose}
                 onSwitchToManual={() => setMode('manual')}
                 onProcessingChange={setIsProcessing}
+                onConfirmationStateChange={handleConfirmationStateChange}
               />
             </div>
           )}

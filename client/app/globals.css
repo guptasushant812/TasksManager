@@ -2886,6 +2886,7 @@ html:not(.dark) .brutalist-hover:active {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 8px 14px;
   border-radius: var(--radius-md);
@@ -13219,5 +13220,322 @@ form p[style*="var(--high)"],
     transform: none !important;
   }
 }
+
+.ai-confirm-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: clamp(20px, 4vw, 32px) clamp(16px, 4vw, 28px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+}
+
+.ai-confirm-content {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.ai-confirm-icon-ring {
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+  flex-shrink: 0;
+}
+
+.ai-confirm-icon-ring.success {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  color: #22c55e;
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.18);
+}
+
+.ai-confirm-icon-ring.partial {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1.5px solid rgba(245, 158, 11, 0.45);
+  color: #f59e0b;
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.15);
+}
+
+.ai-confirm-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.ai-confirm-title {
+  margin: 0;
+  font-size: clamp(19px, 1.15rem + 0.35vw, 22px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.ai-confirm-primary-result {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.ai-confirm-amber-highlight {
+  color: #f59e0b;
+  font-weight: 700;
+}
+
+html:not(.dark) .ai-confirm-amber-highlight {
+  color: #d97706;
+}
+
+.ai-confirm-desc {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  max-width: 38ch;
+}
+
+.ai-confirm-summary-card {
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg, 12px);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+html:not(.dark) .ai-confirm-summary-card {
+  background: var(--bg-elevated);
+}
+
+.ai-confirm-summary-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--border);
+}
+
+.ai-confirm-metric {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ai-confirm-metric-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-confirm-metric-badge.saved {
+  background: rgba(16, 185, 129, 0.14);
+  color: #22c55e;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.ai-confirm-metric-badge.failed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.ai-confirm-metric-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-width: 0;
+}
+
+.ai-confirm-metric-value {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.ai-confirm-metric-value.saved {
+  color: #22c55e;
+}
+
+.ai-confirm-metric-value.failed {
+  color: #ef4444;
+}
+
+html:not(.dark) .ai-confirm-metric-value.saved {
+  color: #15803d;
+}
+
+html:not(.dark) .ai-confirm-metric-value.failed {
+  color: #dc2626;
+}
+
+.ai-confirm-metric-label {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ai-confirm-actions {
+  width: 100%;
+  margin-top: 24px;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.ai-confirm-btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md, 10px);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease, filter 150ms ease;
+}
+
+.ai-confirm-btn:focus-visible {
+  outline: 2px solid #22c55e;
+  outline-offset: 2px;
+}
+
+.ai-confirm-btn:active {
+  transform: scale(0.98);
+}
+
+.ai-confirm-btn-secondary {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.ai-confirm-btn-secondary:hover {
+  background: var(--bg-hover);
+  border-color: var(--text-muted);
+}
+
+.ai-confirm-btn-primary {
+  background: #34d399;
+  border: 1px solid #34d399;
+  color: #052e16;
+  font-weight: 700;
+}
+
+.ai-confirm-btn-primary:hover {
+  background: #4ade80;
+  border-color: #4ade80;
+}
+
+html:not(.dark) .ai-confirm-btn-primary {
+  background: #10b981;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+html:not(.dark) .ai-confirm-btn-primary:hover {
+  background: #059669;
+}
+
+@media (max-width: 430px) {
+  .ai-confirm-actions {
+    flex-direction: column-reverse;
+    gap: 10px;
+  }
+
+  .ai-confirm-btn {
+    width: 100%;
+    flex: none;
+  }
+}
+
+@media (max-width: 375px) {
+  .ai-confirm-body {
+    padding: 18px 14px;
+  }
+
+  .ai-confirm-summary-card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .ai-confirm-summary-divider {
+    width: 100%;
+    height: 1px;
+  }
+
+  .ai-confirm-metric {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-height: 600px) {
+  .ai-confirm-body {
+    padding: 16px 20px;
+  }
+
+  .ai-confirm-icon-ring {
+    width: 46px;
+    height: 46px;
+    margin-bottom: 12px;
+  }
+
+  .ai-confirm-summary-card {
+    margin-top: 14px;
+  }
+
+  .ai-confirm-actions {
+    margin-top: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .new-task-close-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-confirm-btn {
+    transition: none;
+  }
+
+  .ai-confirm-btn:active {
+    transform: none;
+  }
+}
+
 
 

@@ -1,15 +1,17 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import { useAiDraft } from '@/hooks/useAiDraft';
 import { useTaskRegenerate } from '@/hooks/useTaskRegenerate';
 import { useTasks } from '@/hooks/useTasks';
 import { TaskDraft, Priority, WorkStatus } from '@/types/task';
 import TaskFormFields from './TaskFormFields';
 import TaskRegeneratePanel, { MIN_REGEN_INSTRUCTION_LENGTH } from './TaskRegeneratePanel';
+import TaskConfirmationView, { TaskSaveOutcome } from './TaskConfirmationView';
 import AiQuotaModal from './AiQuotaModal';
 import { 
   Sparkles, AlertCircle, CheckCircle2, Trash2, ArrowLeft, 
-  Save, RefreshCw, X, AlertTriangle, Plus, Zap, ChevronDown, Check, CloudCheck
+  Save, RefreshCw, X, AlertTriangle, Plus, CloudCheck
 } from 'lucide-react';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 import { fetchAiDraftState, saveAiDraftState, deleteAiDraftState } from '@/lib/aiDraftService';
@@ -69,18 +71,27 @@ interface AiInputFormProps {
   onCancel: () => void;
   onSwitchToManual?: () => void;
   onProcessingChange?: (isProcessing: boolean) => void;
+  onConfirmationStateChange?: (isConfirmView: boolean, hasPersistedTasks: boolean) => void;
 }
 
 type Step = 'input' | 'preview' | 'success';
 
-export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onProcessingChange }: AiInputFormProps) {
+export default function AiInputForm({
+  onSaved,
+  onCancel,
+  onSwitchToManual,
+  onProcessingChange,
+  onConfirmationStateChange,
+}: AiInputFormProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [step, setStep] = useState<Step>('input');
   const [rawText, setRawText] = useState('');
   const [drafts, setDrafts] = useState<TaskDraft[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveProgress, setSaveProgress] = useState<{ current: number; total: number } | null>(null);
-  const [createdTasks, setCreatedTasks] = useState<Array<{ taskId: string; title: string }>>([]);
+  const [saveOutcome, setSaveOutcome] = useState<TaskSaveOutcome | null>(null);
   const hasCompletedRef = useRef(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -143,6 +154,14 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       onProcessingChange?.(false);
     };
   }, [isProcessing, onProcessingChange]);
+
+  useEffect(() => {
+    const hasPersisted = Boolean(saveOutcome && saveOutcome.savedCount > 0);
+    onConfirmationStateChange?.(step === 'success', hasPersisted);
+    return () => {
+      onConfirmationStateChange?.(false, false);
+    };
+  }, [step, saveOutcome, onConfirmationStateChange]);
 
   // Restore draft exclusively from MongoDB on mount
   useEffect(() => {
@@ -362,7 +381,7 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
   }
 
   async function handleSave() {
-    if (drafts.length === 0) return;
+    if (saving || drafts.length === 0) return;
 
     const errs: Record<string, string> = {};
     let firstInvalidIndex = -1;
@@ -418,55 +437,108 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
       saveTimerRef.current = null;
     }
 
+    const totalCount = drafts.length;
     const savedList: Array<{ taskId: string; title: string }> = [];
+    const failedDrafts: TaskDraft[] = [];
+    const unconfirmedDrafts: TaskDraft[] = [];
+    let firstError: unknown = null;
+
     try {
       for (let i = 0; i < drafts.length; i++) {
         const d = drafts[i];
-        setSaveProgress({ current: i + 1, total: drafts.length });
+        setSaveProgress({ current: i + 1, total: totalCount });
         const status = (d.workStatus || 'Pending') as WorkStatus;
         const ipReason = d.inProgressReason || (status === 'InProgress' ? d.reason : '');
         const pReason = d.pendingReason || (status === 'Pending' ? d.reason : '');
         const cRemarks = d.completedRemarks || (status === 'Completed' ? d.remarks : '');
 
-        const created = await createTask({
-          ...d,
-          givenBy: normalizeGivenBy(d.givenBy),
-          priority: (d.priority || 'Medium') as Priority,
-          workStatus: status,
-          inProgressReason: ipReason,
-          pendingReason: pReason,
-          completedRemarks: cRemarks,
-          reason: status === 'InProgress' ? ipReason : status === 'Pending' ? pReason : '',
-          remarks: status === 'Completed' ? cRemarks : '',
-          date: d.date ? new Date(d.date).toISOString() : new Date().toISOString(),
-          dueDate: d.dueDate ? new Date(d.dueDate).toISOString() : undefined,
-          userId: null,
-        });
-        savedList.push({ taskId: created.taskId, title: created.title });
+        try {
+          const created = await createTask({
+            ...d,
+            givenBy: normalizeGivenBy(d.givenBy),
+            priority: (d.priority || 'Medium') as Priority,
+            workStatus: status,
+            inProgressReason: ipReason,
+            pendingReason: pReason,
+            completedRemarks: cRemarks,
+            reason: status === 'InProgress' ? ipReason : status === 'Pending' ? pReason : '',
+            remarks: status === 'Completed' ? cRemarks : '',
+            date: d.date ? new Date(d.date).toISOString() : new Date().toISOString(),
+            dueDate: d.dueDate ? new Date(d.dueDate).toISOString() : undefined,
+            userId: null,
+          });
+
+          if (created && typeof created.taskId === 'string' && created.taskId.trim()) {
+            savedList.push({ taskId: created.taskId, title: created.title });
+          } else {
+            unconfirmedDrafts.push(d);
+          }
+        } catch (err) {
+          if (!firstError) firstError = err;
+          failedDrafts.push(d);
+        }
       }
-      lastSavedPayloadRef.current = '';
-      setRawText('');
-      setDrafts([]);
-      setCreatedTasks(savedList);
-      hasCompletedRef.current = false;
-      setStep('success');
-      clearPendingAiDraft();
-      showSuccessToast(
-        savedList.length === 1
-          ? 'Task added to your list'
-          : `${savedList.length} tasks added to your list`
-      );
-      deleteAiDraftState().catch(() => {});
-    } catch (err) {
-      isDeletingRef.current = false;
-      if (savedList.length > 0) {
-        setDrafts((prev) => prev.slice(savedList.length));
-        setErrors({
-          submit: `Saved ${savedList.length} task${savedList.length > 1 ? 's' : ''}, but couldn't save the remaining ${drafts.length - savedList.length}. Please try again.`,
+
+      const savedCount = savedList.length;
+      const failedCount = failedDrafts.length;
+      const hasReliableCounts = unconfirmedDrafts.length === 0;
+
+      if (savedCount > 0 && failedCount === 0 && hasReliableCounts) {
+        lastSavedPayloadRef.current = '';
+        setRawText('');
+        setDrafts([]);
+        hasCompletedRef.current = false;
+        setSaveOutcome({
+          kind: 'full_success',
+          savedCount,
+          failedCount: 0,
+          totalCount,
+          savedTasks: savedList,
+          hasReliableCounts: true,
         });
+        setStep('success');
+        clearPendingAiDraft();
+        showSuccessToast(
+          savedCount === 1
+            ? 'Task added to your list'
+            : `${savedCount} tasks added to your list`
+        );
+        deleteAiDraftState().catch(() => {});
+      } else if (savedCount > 0) {
+        // Keep only unsaved drafts so re-opening or retrying never duplicates saved tasks
+        const remainingDrafts = [...failedDrafts, ...unconfirmedDrafts];
+        isDeletingRef.current = false;
+        setDrafts(remainingDrafts);
+        if (remainingDrafts.length > 0) {
+          writePendingAiDraft({ step: 'preview', rawText, drafts: remainingDrafts });
+          lastSavedPayloadRef.current = JSON.stringify({ step: 'preview', rawText, drafts: remainingDrafts });
+          saveAiDraftState({ step: 'preview', rawText, drafts: remainingDrafts })
+            .then((saved) => {
+              if (saved) clearPendingAiDraft();
+            })
+            .catch(() => {});
+        } else {
+          clearPendingAiDraft();
+          deleteAiDraftState().catch(() => {});
+        }
+        hasCompletedRef.current = false;
+        setSaveOutcome({
+          kind: 'partial_success',
+          savedCount,
+          failedCount,
+          totalCount,
+          savedTasks: savedList,
+          hasReliableCounts,
+        });
+        setStep('success');
+        showSuccessToast(`${savedCount} of ${totalCount} tasks added to your list`);
       } else {
+        isDeletingRef.current = false;
         setErrors({
-          submit: err instanceof Error ? err.message : 'Unable to save tasks right now. Please try again.',
+          submit:
+            firstError instanceof Error && firstError.message
+              ? `${firstError.message} Your drafts are preserved—please check your connection and try again.`
+              : 'Unable to save tasks right now. Your drafts are preserved—please check your connection and try again.',
         });
       }
     } finally {
@@ -1019,87 +1091,27 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
     );
   }
 
-  if (step === 'success') {
-    const count = createdTasks.length;
+  if (step === 'success' && saveOutcome) {
+    const completeAndClose = () => {
+      if (!hasCompletedRef.current) {
+        hasCompletedRef.current = true;
+        onSaved();
+      }
+    };
+
+    const handleViewTasks = () => {
+      completeAndClose();
+      if (pathname !== '/tasks') {
+        router.push('/tasks?allTime=true&sort=taskId&order=desc');
+      }
+    };
+
     return (
-      <div style={{ padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-        <div
-          style={{
-            width: 56,
-            height: 56,
-            borderRadius: '50%',
-            background: 'var(--completed-bg)',
-            color: 'var(--completed)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            border: '1px solid rgba(34, 197, 94, 0.25)',
-          }}
-        >
-          <CheckCircle2 style={{ width: 28, height: 28 }} />
-        </div>
-
-        <div>
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
-            {count === 1 ? 'Task Created Successfully' : `${count} Tasks Created Successfully`}
-          </h3>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-            {count === 1
-              ? 'Your new task has been added to your workspace.'
-              : 'All generated tasks have been added to your workspace.'}
-          </p>
-        </div>
-
-        {createdTasks.length > 0 && (
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 420,
-              maxHeight: 160,
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              padding: '10px 12px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              textAlign: 'left',
-            }}
-          >
-            {createdTasks.map((t) => (
-              <div
-                key={t.taskId}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: 12,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <Check style={{ width: 13, height: 13, color: 'var(--completed)', flexShrink: 0 }} />
-                <strong style={{ color: 'var(--accent)', flexShrink: 0 }}>{t.taskId}</strong>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            if (!hasCompletedRef.current) {
-              hasCompletedRef.current = true;
-              onSaved();
-            }
-          }}
-          style={{ marginTop: 4, minWidth: 120 }}
-        >
-          Done
-        </button>
-      </div>
+      <TaskConfirmationView
+        outcome={saveOutcome}
+        onClose={completeAndClose}
+        onViewTasks={handleViewTasks}
+      />
     );
   }
 
@@ -1506,6 +1518,11 @@ export default function AiInputForm({ onSaved, onCancel, onSwitchToManual, onPro
                 />
               </div>
             </div>
+          ) : errors.submit ? (
+            <span role="alert" style={{ fontSize: 12, color: 'var(--high)', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+              <AlertCircle style={{ width: 14, height: 14, flexShrink: 0 }} />
+              {errors.submit}
+            </span>
           ) : validationSummary ? (
             <span style={{ fontSize: 12, color: 'var(--high)', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
               <AlertTriangle style={{ width: 14, height: 14, flexShrink: 0 }} />
