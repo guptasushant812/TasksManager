@@ -683,22 +683,14 @@ function getEmptyStateConfig({
 
 export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false, onTotalCountChange }: TaskTableProps) {
   const { filtersHydrated } = useTaskContext();
-  const { tasks, pagination, loading, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
-  const isTableLoading = loading || !filtersHydrated;
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const { tasks, pagination, loading, hasLoaded, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
+  const hasUsableTaskData = hasLoaded || tasks.length > 0;
+  const isInitialLoading = (!filtersHydrated || loading || !hasLoaded) && !hasUsableTaskData && !error;
+  const showSkeleton = isInitialLoading;
 
   useEffect(() => {
-    if (filtersHydrated && !loading) {
-      setHasLoadedOnce(true);
-    }
-  }, [filtersHydrated, loading]);
-
-  const showSkeleton = isTableLoading && !hasLoadedOnce;
-  const isUpdating = isTableLoading && hasLoadedOnce;
-
-  useEffect(() => {
-    onTotalCountChange?.(pagination?.total, isTableLoading);
-  }, [onTotalCountChange, pagination?.total, isTableLoading]);
+    onTotalCountChange?.(pagination?.total, isInitialLoading);
+  }, [onTotalCountChange, pagination?.total, isInitialLoading]);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showFilter, setShowFilter] = useState(false);
@@ -1212,17 +1204,17 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
         </div>
       )}
 
-      <div className="glass task-table-wrapper" aria-busy={isTableLoading} style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
-        {isTableLoading && (
+      <div className="glass task-table-wrapper" aria-busy={isInitialLoading} style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
+        {isInitialLoading && (
           <div className="loading-bar">
             <div className="loading-bar-inner" />
           </div>
         )}
-        {error ? (
+        {error && !hasUsableTaskData ? (
           <TaskErrorState
             error={error}
             errorKind={errorKind}
-            loading={isTableLoading}
+            loading={loading}
             onRetry={() => fetchTasks({ ...filters, limit: tableLimit })}
           />
         ) : (
@@ -1267,13 +1259,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                   ))}
                 </tr>
               </thead>
-              <tbody
-                style={
-                  isUpdating
-                    ? { opacity: 0.55, pointerEvents: 'none', transition: 'opacity 150ms ease' }
-                    : { transition: 'opacity 150ms ease' }
-                }
-              >
+              <tbody>
                 {showSkeleton ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <tr key={`skeleton-${i}`} className="skeleton-row">

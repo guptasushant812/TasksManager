@@ -53,12 +53,14 @@ export function useTasks() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, pages: 1 });
   const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
   const lastPayloadRef = useRef('');
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);
+  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -68,6 +70,13 @@ export function useTasks() {
         abortControllerRef.current = null;
         requestIdRef.current += 1;
         lastPayloadRef.current = '';
+        hasLoadedRef.current = false;
+        setHasLoaded(false);
+        setLoading(false);
+        setTasks([]);
+        setPagination({ page: 1, limit: 50, total: 0, pages: 1 });
+        setError(null);
+        setErrorKind(null);
         clearTasksCache();
       }
     });
@@ -96,6 +105,8 @@ export function useTasks() {
         setTasks(cached.data);
         setPagination(cached.pagination);
       }
+      hasLoadedRef.current = true;
+      setHasLoaded(true);
       setLoading(false);
       setError(null);
       setErrorKind(null);
@@ -121,6 +132,8 @@ export function useTasks() {
         setTasks(res.data);
         setPagination(res.pagination);
       }
+      hasLoadedRef.current = true;
+      setHasLoaded(true);
       setError(null);
       setErrorKind(null);
     } catch (err) {
@@ -132,7 +145,7 @@ export function useTasks() {
       ) {
         return;
       }
-      if (!effectiveSilent) {
+      if (!effectiveSilent && !hasLoadedRef.current) {
         if (err instanceof ApiError) {
           setError(err.message);
           setErrorKind(err.kind);
@@ -176,5 +189,5 @@ export function useTasks() {
     clearTasksCache();
   }, []);
 
-  return { tasks, pagination, loading, error, errorKind, fetchTasks, createTask, updateTask, deleteTask, deleteManyTasks, escalateTask };
+  return { tasks, pagination, loading, hasLoaded, error, errorKind, fetchTasks, createTask, updateTask, deleteTask, deleteManyTasks, escalateTask };
 }
