@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Share & Access Management — TasksManager',
+  title: 'Share & Access Management',
   robots: {
     index: false,
     follow: false,

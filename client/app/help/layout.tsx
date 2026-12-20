@@ -1,20 +1,23 @@
 import type { Metadata } from 'next';
 
 import { getSiteUrl } from '@/lib/siteUrl';
+import { createSocialMetadata } from '@/lib/metadata';
 
 const siteUrl = getSiteUrl();
+const helpDescription =
+  'Complete FAQ and user guide for TasksManager: cascading dashboard scope, task checklists, multilingual AI quick-add, follow-ups, escalations, sharing portals, exports, and security.';
 
 export const metadata: Metadata = {
-  title: 'Help & FAQ Guide | TasksManager',
-  description: 'Complete FAQ and user guide for TasksManager: cascading dashboard scope, task checklists, multilingual AI quick-add, follow-ups, escalations, sharing portals, exports, and security.',
+  title: 'Help & FAQ Guide',
+  description: helpDescription,
   alternates: {
     canonical: '/help',
   },
-  openGraph: {
+  ...createSocialMetadata({
     title: 'Help & FAQ Guide | TasksManager',
-    description: 'Complete FAQ and user guide for TasksManager: cascading dashboard scope, task checklists, multilingual AI quick-add, follow-ups, escalations, sharing portals, exports, and security.',
+    description: helpDescription,
     url: '/help',
-  },
+  }),
 };
 
 const guideJsonLd = {

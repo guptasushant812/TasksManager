@@ -5,6 +5,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import PasswordGate from '@/components/auth/PasswordGate';
 
 import { getSiteUrl } from '@/lib/siteUrl';
+import { DEFAULT_TITLE, OG_IMAGE, SITE_NAME, TWITTER_IMAGE } from '@/lib/metadata';
 
 const siteUrl = getSiteUrl();
 
@@ -21,7 +22,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: 'TasksManager - Intelligent Task Management & Escalation Platform',
+    default: DEFAULT_TITLE,
     template: '%s | TasksManager',
   },
   description:
@@ -59,25 +60,18 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: siteUrl,
-    siteName: 'TasksManager',
-    title: 'TasksManager - Intelligent Task Management & Escalation Platform',
+    siteName: SITE_NAME,
+    title: DEFAULT_TITLE,
     description:
       'Manage team workflows, log follow-ups, configure multi-tier escalations, and share real-time public project status with TasksManager.',
-    images: [
-      {
-        url: '/og-image.png',
-        width: 1200,
-        height: 630,
-        alt: 'TasksManager Platform Dashboard',
-      },
-    ],
+    images: [OG_IMAGE],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'TasksManager - Intelligent Task Management & Escalation Platform',
+    title: DEFAULT_TITLE,
     description:
       'Streamline task tracking, multi-tier team escalations, and client follow-ups in one streamlined platform.',
-    images: ['/og-image.png'],
+    images: [TWITTER_IMAGE],
   },
   icons: {
     icon: [
