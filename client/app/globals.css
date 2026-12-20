@@ -11624,8 +11624,7 @@ html:not(.dark) .saas-task-summary {
 
 @media (max-width: 360px) {
   .share-modal-box {
-    padding: 14px 10px !important;
-    margin-inline: 4px !important;
+    margin-inline: 0 !important;
     max-width: calc(100vw - 8px) !important;
   }
 
@@ -11647,8 +11646,7 @@ html:not(.dark) .saas-task-summary {
 
 @media (max-width: 320px) {
   .share-modal-box {
-    padding: 12px 8px !important;
-    margin-inline: 2px !important;
+    margin-inline: 0 !important;
     max-width: calc(100vw - 4px) !important;
   }
 
@@ -11660,6 +11658,88 @@ html:not(.dark) .saas-task-summary {
 
   .share-switch {
     align-self: flex-end;
+  }
+}
+
+.share-modal-header {
+  padding: clamp(12px, 2vw, 16px) clamp(14px, 2.5vw, 20px);
+}
+
+.share-modal-tablist {
+  padding-inline: clamp(10px, 2.5vw, 20px);
+}
+
+.share-modal-body {
+  padding: clamp(12px, 2.2vw, 16px) clamp(14px, 2.5vw, 20px);
+}
+
+.share-modal-footer {
+  padding: clamp(10px, 2vw, 14px) clamp(14px, 2.5vw, 20px);
+}
+
+@container sharemodal (max-width: 560px) {
+  .share-filter-bar {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .share-filter-bar > * {
+    width: 100%;
+  }
+}
+
+@container sharemodal (max-width: 520px) {
+  .share-audit-row {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+
+  .share-audit-time {
+    text-align: left !important;
+  }
+}
+
+@container sharemodal (max-width: 480px) {
+  .share-modal-footer {
+    flex-direction: column-reverse;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .share-modal-footer button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .share-recipient-dates {
+    text-align: left !important;
+  }
+
+  .share-recipient-actions {
+    width: 100%;
+  }
+}
+
+@container sharemodal (max-width: 440px) {
+  .share-url-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .share-url-row button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (pointer: coarse) {
+  .share-modal-box button,
+  .share-modal-box select,
+  .share-modal-box input[type="text"],
+  .share-modal-box input[type="email"],
+  .share-modal-box input[type="number"],
+  .share-modal-box input[type="datetime-local"] {
+    min-height: 44px;
   }
 }
 

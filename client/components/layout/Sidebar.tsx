@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, CheckSquare, PhoneCall, Settings, HelpCircle, Menu, X } from 'lucide-react';
+import { LayoutDashboard, CheckSquare, PhoneCall, Share2, Settings, HelpCircle, Menu, X } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
 interface NavItem {
@@ -16,6 +16,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/', icon: LayoutDashboard },
   { label: 'Tasks', href: '/tasks', icon: CheckSquare, nofollow: true },
   { label: 'Follow-Ups', href: '/follow-ups', icon: PhoneCall, nofollow: true },
+  { label: 'Share & Access', href: '/sharing', icon: Share2, nofollow: true },
 ];
 
 const BOTTOM_ITEMS: NavItem[] = [
