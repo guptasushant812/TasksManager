@@ -3,9 +3,9 @@ import mongoose from 'mongoose';
 import Task, { getNextTaskId } from '../models/Task';
 import FollowUp from '../models/FollowUp';
 import { buildQuery } from '../utils/buildQuery';
+import { applyTaskSpecialFilters } from '../utils/applyTaskSpecialFilters';
+import { isDateOverdueInIST } from '../utils/istDate';
 import { normalizeGivenBy, STANDARD_GIVEN_BY_LIST } from '../utils/normalizeGivenBy';
-
-import EscalationSettings from '../models/EscalationSettings';
 
 const ALLOWED_TASK_PRIORITIES = ['High', 'Medium', 'Low'];
 const ALLOWED_TASK_STATUSES = ['InProgress', 'Pending', 'Completed'];
@@ -13,72 +13,7 @@ const ALLOWED_TASK_STATUSES = ['InProgress', 'Pending', 'Completed'];
 export async function listTasks(req: Request, res: Response, next: NextFunction) {
   try {
     const { filter, sort, page, limit, skip } = buildQuery(req.query);
-    
-    const idConstraints: mongoose.Types.ObjectId[][] = [];
-
-    // Support for hasFollowUps query param
-    if (req.query.hasFollowUps === 'true') {
-      const distinctTaskIds = await FollowUp.distinct('taskId', { isDeleted: false });
-      idConstraints.push(distinctTaskIds as mongoose.Types.ObjectId[]);
-    }
-
-    if (req.query.overdueOnly === 'true') {
-      const now = new Date();
-      delete filter.date;
-      const overdueAgg = await FollowUp.aggregate([
-        { $match: { isDeleted: false } },
-        { $sort: { followUpNumber: -1, createdAt: -1, followUpDate: -1 } },
-        {
-          $group: {
-            _id: '$taskId',
-            nextFollowUpDate: { $first: '$nextFollowUpDate' },
-          },
-        },
-        {
-          $match: {
-            nextFollowUpDate: { $ne: null, $lt: now },
-          },
-        },
-      ]);
-      const fuOverdueTaskIds = overdueAgg.map((o) => o._id);
-      const taskDueDateOverdue = await Task.distinct('_id', {
-        isDeleted: { $ne: true },
-        workStatus: { $ne: 'Completed' },
-        dueDate: { $ne: null, $lt: now },
-      });
-      const overdueTaskIds = Array.from(
-        new Set([...fuOverdueTaskIds.map(String), ...taskDueDateOverdue.map(String)])
-      ).map((id) => new mongoose.Types.ObjectId(id));
-
-      filter.workStatus = { $ne: 'Completed' };
-      idConstraints.push(overdueTaskIds);
-    }
-
-    if (req.query.escalatedOnly === 'true') {
-      delete filter.date;
-      const settings = await EscalationSettings.findOne().lean() as any;
-      const threshold = settings?.threshold || 3;
-
-      const countAgg = await FollowUp.aggregate([
-        { $match: { isDeleted: false } },
-        { $group: { _id: '$taskId', count: { $sum: 1 } } },
-        { $match: { count: { $gte: threshold } } },
-      ]);
-      const escalatedTaskIds = countAgg.map((c) => c._id);
-
-      filter.workStatus = { $ne: 'Completed' };
-      idConstraints.push(escalatedTaskIds);
-    }
-
-    if (idConstraints.length === 1) {
-      filter._id = { $in: idConstraints[0] };
-    } else if (idConstraints.length > 1) {
-      const andList = (filter.$and as Record<string, unknown>[]) || [];
-      for (const ids of idConstraints) {
-        andList.push({ _id: { $in: ids } });
-      }
-      filter.$and = andList;
-    }
+    await applyTaskSpecialFilters(filter, req.query);
 
     const [tasks, total] = await Promise.all([
       Task.find(filter)
@@ -136,7 +71,7 @@ export async function listTasks(req: Request, res: Response, next: NextFunction)
           lastNextAction: s.lastNextAction || null,
           lastContactPerson: s.lastContactPerson || null,
           nextFollowUpDate: s.nextFollowUpDate ? new Date(s.nextFollowUpDate).toISOString() : null,
-          isOverdue: nextDate ? nextDate < now : false,
+          isOverdue: isDateOverdueInIST(nextDate, now),
         });
       }
 
@@ -152,7 +87,7 @@ export async function listTasks(req: Request, res: Response, next: NextFunction)
           nextFollowUpDate: null,
           isOverdue: false,
         };
-        const taskOverdue = Boolean(task.dueDate && new Date(task.dueDate) < now);
+        const taskOverdue = isDateOverdueInIST(task.dueDate, now);
         if (task.workStatus === 'Completed') {
           summary.isOverdue = false;
         } else if (taskOverdue) {

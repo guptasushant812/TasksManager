@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import Task from '../models/Task';
 import FollowUp from '../models/FollowUp';
 import { buildQuery } from '../utils/buildQuery';
+import { applyTaskSpecialFilters } from '../utils/applyTaskSpecialFilters';
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
 import FollowUpAttachment from '../models/FollowUpAttachment';
@@ -1086,25 +1087,23 @@ async function generateExcelBuffer(
   return Buffer.from(buffer as ArrayBuffer);
 }
 
+async function buildExportFilter(query: Request['query']): Promise<Record<string, unknown>> {
+  const { filter } = buildQuery(query);
+  await applyTaskSpecialFilters(filter, query);
+
+  if (query.ids && typeof query.ids === 'string') {
+    const ids = query.ids.split(',').filter(Boolean);
+    if (ids.length > 0) {
+      filter._id = { $in: ids };
+    }
+  }
+
+  return filter;
+}
+
 export async function exportPdf(req: Request, res: Response, next: NextFunction) {
   try {
-    const { filter, sort } = buildQuery(req.query);
-
-    if (req.query.hasFollowUps === 'true') {
-      const distinctTaskIds = await FollowUp.distinct('taskId', { isDeleted: false });
-      if (filter._id) {
-        filter._id = { ...(filter._id as object), $in: distinctTaskIds };
-      } else {
-        filter._id = { $in: distinctTaskIds };
-      }
-    }
-
-    if (req.query.ids && typeof req.query.ids === 'string') {
-      const ids = req.query.ids.split(',').filter(Boolean);
-      if (ids.length > 0) {
-        filter._id = { $in: ids };
-      }
-    }
+    const filter = await buildExportFilter(req.query);
 
     const exportSort: Record<string, 1 | -1> = req.query.sort && typeof req.query.sort === 'string'
       ? { [req.query.sort]: req.query.order === 'asc' ? 1 : -1, taskId: -1, createdAt: -1, _id: -1 }
@@ -1153,23 +1152,7 @@ export async function exportPdf(req: Request, res: Response, next: NextFunction)
 
 export async function exportExcel(req: Request, res: Response, next: NextFunction) {
   try {
-    const { filter, sort } = buildQuery(req.query);
-
-    if (req.query.hasFollowUps === 'true') {
-      const distinctTaskIds = await FollowUp.distinct('taskId', { isDeleted: false });
-      if (filter._id) {
-        filter._id = { ...(filter._id as object), $in: distinctTaskIds };
-      } else {
-        filter._id = { $in: distinctTaskIds };
-      }
-    }
-
-    if (req.query.ids && typeof req.query.ids === 'string') {
-      const ids = req.query.ids.split(',').filter(Boolean);
-      if (ids.length > 0) {
-        filter._id = { $in: ids };
-      }
-    }
+    const filter = await buildExportFilter(req.query);
 
     const exportSort: Record<string, 1 | -1> = req.query.sort && typeof req.query.sort === 'string'
       ? { [req.query.sort]: req.query.order === 'asc' ? 1 : -1, taskId: -1, createdAt: -1, _id: -1 }
@@ -1264,23 +1247,7 @@ function sanitizeZipEntryName(name: string): string {
 
 export async function exportZip(req: Request, res: Response, next: NextFunction) {
   try {
-    const { filter, sort } = buildQuery(req.query);
-
-    if (req.query.hasFollowUps === 'true') {
-      const distinctTaskIds = await FollowUp.distinct('taskId', { isDeleted: false });
-      if (filter._id) {
-        filter._id = { ...(filter._id as object), $in: distinctTaskIds };
-      } else {
-        filter._id = { $in: distinctTaskIds };
-      }
-    }
-
-    if (req.query.ids && typeof req.query.ids === 'string') {
-      const ids = req.query.ids.split(',').filter(Boolean);
-      if (ids.length > 0) {
-        filter._id = { $in: ids };
-      }
-    }
+    const filter = await buildExportFilter(req.query);
 
     const exportSort: Record<string, 1 | -1> = req.query.sort && typeof req.query.sort === 'string'
       ? { [req.query.sort]: req.query.order === 'asc' ? 1 : -1, taskId: -1, createdAt: -1, _id: -1 }
