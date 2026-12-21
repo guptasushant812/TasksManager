@@ -172,10 +172,17 @@ test.describe('Task Table Initial vs Background Loading', () => {
     await expect(page.getByText('Syllabus file sharing')).toBeVisible({ timeout: 10000 });
 
     // Navigate away and back using client-side sidebar links so module-level tasksCache persists
-    await page.locator('a[href="/"]').first().click();
+    const mobileMenuBtn = page.locator('button[aria-label="Open navigation"]');
+    if (await mobileMenuBtn.isVisible()) {
+      await mobileMenuBtn.click();
+    }
+    await page.locator('nav a[href="/"]').first().click();
     await expect(page).toHaveURL(/\/$/, { timeout: 15000 });
 
-    await page.locator('a[href="/tasks"]').first().click();
+    if (await mobileMenuBtn.isVisible()) {
+      await mobileMenuBtn.click();
+    }
+    await page.locator('nav a[href="/tasks"]').first().click();
     await expect(page).toHaveURL(/\/tasks/, { timeout: 15000 });
 
     await expect(page.getByText('Syllabus file sharing')).toBeVisible();

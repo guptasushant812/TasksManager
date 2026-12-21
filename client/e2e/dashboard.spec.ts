@@ -14,6 +14,38 @@ test.describe('Dashboard Responsive Layout & Container Queries', () => {
         })
       );
     });
+
+    await page.route('**/api/**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/summary') {
+        return route.fulfill({
+          status: 200,
+          json: {
+            inProgress: 2,
+            pending: 3,
+            completed: 5,
+            total: 10,
+            overdueFollowUps: 1,
+            escalatedTasks: 0,
+            overdueItems: [],
+            escalatedItems: [],
+          },
+        });
+      }
+      if (url.pathname === '/api/tasks') {
+        return route.fulfill({
+          status: 200,
+          json: {
+            data: [],
+            pagination: { page: 1, limit: 5, total: 0, pages: 1 },
+          },
+        });
+      }
+      if (url.pathname === '/api/tasks/given-by') {
+        return route.fulfill({ status: 200, json: { success: true, data: [] } });
+      }
+      return route.fulfill({ status: 200, json: {} });
+    });
   });
 
   test('desktop layout renders 3 metric cards and scope bar horizontally', async ({ page }) => {
