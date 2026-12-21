@@ -1,10 +1,11 @@
 'use client';
 import { BASE_URL, buildQueryString, apiFetch, apiFetchRaw } from '@/lib/api';
 import { TaskFilters } from '@/types/task';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { formatDate, SHORT_MONTHS } from '@/lib/dates';
 import NewTaskModal from './NewTaskModal';
 import { saveNewTaskModal } from '@/lib/appResumeState';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 import {
   Download,
   FileText,
@@ -37,6 +38,8 @@ export default function ExportMenu({
   onAddNewTask,
 }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
+  const { shouldRender: showDropdown, isClosing: dropdownClosing } = useAnimatedPresence(open, 150);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [checking, setChecking] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'excel' | 'zip' | null>(null);
   const [showAlertModal, setShowAlertModal] = useState(false);
@@ -44,6 +47,18 @@ export default function ExportMenu({
   const [targetFormat, setTargetFormat] = useState<'pdf' | 'excel' | 'zip'>('excel');
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open]);
 
   function getFilterParams() {
     const params: Record<string, string> = {};
@@ -61,6 +76,8 @@ export default function ExportMenu({
     if (filters.sort) params.sort = filters.sort;
     if (filters.order) params.order = filters.order;
     if (filters.hasFollowUps) params.hasFollowUps = filters.hasFollowUps;
+    if (filters.overdueOnly) params.overdueOnly = filters.overdueOnly;
+    if (filters.escalatedOnly) params.escalatedOnly = filters.escalatedOnly;
     if (isPanel) params.isPanel = 'true';
     if (selectedIds.length > 0) params.ids = selectedIds.join(',');
     return params;
@@ -206,11 +223,15 @@ export default function ExportMenu({
   return (
     <div style={{ position: 'relative' }}>
       <button
+        ref={triggerRef}
         id="btn-export"
+        type="button"
         className={isPanel ? "fu-export-btn" : "task-export-btn"}
         onClick={() => setOpen(!open)}
         disabled={checking || exportingFormat !== null}
         aria-label="Export tasks"
+        aria-expanded={open}
+        aria-haspopup="menu"
       >
         {exportingFormat ? (
           <>
@@ -240,10 +261,13 @@ export default function ExportMenu({
         )}
       </button>
 
-      {open && (
+      {showDropdown && (
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 19 }} onClick={() => setOpen(false)} />
           <div
+            role="menu"
+            aria-label="Export formats"
+            data-closing={dropdownClosing ? 'true' : 'false'}
             style={{
               position: 'absolute',
               right: 0,

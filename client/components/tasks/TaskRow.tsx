@@ -43,6 +43,7 @@ const TaskRow = memo(function TaskRow({ task, index, selected, selectMode, follo
         {selectMode ? (
           <input
             type="checkbox"
+            aria-label={`Select task ${task.taskId}`}
             checked={selected}
             onChange={() => onSelect(task._id)}
             style={{ width: 14, height: 14, accentColor: 'var(--accent)', cursor: 'pointer' }}

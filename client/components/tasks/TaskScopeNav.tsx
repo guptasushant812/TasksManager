@@ -40,6 +40,8 @@ function ScopeDropdown({
 }: ScopeDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find((opt) => opt.value === value);
   const displayText = selectedOption ? selectedOption.label : placeholder;
@@ -60,6 +62,7 @@ function ScopeDropdown({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setIsOpen(false);
+        triggerRef.current?.focus();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -70,13 +73,43 @@ function ScopeDropdown({
     };
   }, [isOpen]);
 
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') || []);
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(currentIndex + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(currentIndex - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
+
   return (
     <div ref={containerRef} className={`scope-dropdown-wrapper ${className}`} style={style}>
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         onClick={() => {
           if (!disabled) setIsOpen(!isOpen);
+        }}
+        onKeyDown={(e) => {
+          if (!disabled && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !isOpen) {
+            e.preventDefault();
+            setIsOpen(true);
+            requestAnimationFrame(() => {
+              const first = menuRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
+              first?.focus();
+            });
+          }
         }}
         className={`scope-dropdown-trigger brutalist-hover ${isOpen ? 'active' : ''} ${disabled ? 'disabled' : ''}`}
         aria-haspopup="listbox"
@@ -104,7 +137,7 @@ function ScopeDropdown({
       </button>
 
       {isOpen && !disabled && (
-        <div className="scope-dropdown-menu" role="listbox" aria-label={ariaLabel}>
+        <div ref={menuRef} className="scope-dropdown-menu" role="listbox" aria-label={ariaLabel} onKeyDown={handleMenuKeyDown}>
           <button
             type="button"
             role="option"
@@ -112,6 +145,7 @@ function ScopeDropdown({
             onClick={() => {
               onChange('');
               setIsOpen(false);
+              triggerRef.current?.focus();
             }}
             className={`scope-dropdown-item ${!value ? 'active' : ''}`}
           >
@@ -129,6 +163,7 @@ function ScopeDropdown({
                 onClick={() => {
                   onChange(opt.value);
                   setIsOpen(false);
+                  triggerRef.current?.focus();
                 }}
                 className={`scope-dropdown-item ${isSelected ? 'active' : ''}`}
               >
@@ -167,13 +202,17 @@ export default function TaskScopeNav({
   const [internalRefreshing, setInternalRefreshing] = useState(false);
 
   const handleSyncClick = async () => {
+    if (isSpinning) return;
     setInternalRefreshing(true);
-    if (onRefresh) {
-      await onRefresh();
+    try {
+      if (onRefresh) {
+        await onRefresh();
+      }
+    } finally {
+      setTimeout(() => {
+        setInternalRefreshing(false);
+      }, 600);
     }
-    setTimeout(() => {
-      setInternalRefreshing(false);
-    }, 600);
   };
 
   const isSpinning = isRefreshing || internalRefreshing;
@@ -185,48 +224,48 @@ export default function TaskScopeNav({
   const todayDayName = getDayName(today);
   const todayFormattedDate = formatDate(today);
 
-  const [activePreset, setActivePreset] = useState<'today' | 'this_month' | 'all_time'>(() => {
-    if (filters.day === todayIso) return 'today';
-    if (
-      filters.year === currentYearStr &&
-      filters.month === currentMonthStr &&
-      !filters.day &&
-      !filters.weekIndex &&
-      !filters.dateFrom &&
-      !filters.dateTo
-    ) {
-      return 'this_month';
-    }
-    return 'all_time';
-  });
-
-  useEffect(() => {
-    if (filters.day === todayIso && !filters.weekStart && !filters.dateFrom && !filters.dateTo) {
-      setActivePreset('today');
-    } else if (
-      filters.year === currentYearStr &&
-      filters.month === currentMonthStr &&
-      !filters.day &&
-      !filters.weekIndex &&
-      !filters.dateFrom &&
-      !filters.dateTo
-    ) {
-      setActivePreset('this_month');
-    } else {
-      setActivePreset('all_time');
-    }
-  }, [filters.day, filters.year, filters.month, filters.weekIndex, filters.weekStart, filters.dateFrom, filters.dateTo, todayIso, currentYearStr, currentMonthStr]);
-
-  const isToday = activePreset === 'today' && filters.day === todayIso;
+  const isToday =
+    filters.day === todayIso &&
+    !filters.weekStart &&
+    !filters.dateFrom &&
+    !filters.dateTo;
 
   const isCurrentMonth =
-    activePreset === 'this_month' &&
+    !isToday &&
+    filters.year === currentYearStr &&
+    filters.month === currentMonthStr;
+
+  const isAllTime =
+    !filters.year &&
+    !filters.month &&
+    !filters.day &&
+    !filters.weekIndex &&
+    !filters.weekStart &&
+    !filters.dateFrom &&
+    !filters.dateTo;
+
+  const isDropdownDisabled = isToday || isCurrentMonth;
+
+  const isDefaultState =
     filters.year === currentYearStr &&
     filters.month === currentMonthStr &&
-    !filters.day;
+    !filters.day &&
+    !filters.weekIndex &&
+    !filters.weekStart &&
+    !filters.dateFrom &&
+    !filters.dateTo &&
+    !filters.status &&
+    !filters.priority &&
+    !filters.givenBy?.trim() &&
+    !filters.search?.trim() &&
+    filters.overdueOnly !== 'true' &&
+    filters.escalatedOnly !== 'true' &&
+    (!filters.sort || filters.sort === 'taskId') &&
+    (!filters.order || filters.order === 'desc');
 
-  const isAllTime = activePreset === 'all_time';
-  const isDropdownDisabled = isToday || isCurrentMonth;
+  const formattedActiveDay = filters.day
+    ? (!Number.isNaN(new Date(filters.day).getTime()) ? formatDate(filters.day) : filters.day)
+    : '';
 
   const weeks = useMemo(() => {
     if (!filters.year || !filters.month) return [];
@@ -244,7 +283,6 @@ export default function TaskScopeNav({
   }, [currentMonthWeeks, todayIso]);
 
   const handleSelectToday = () => {
-    setActivePreset('today');
     onFiltersChange({
       year: currentYearStr,
       month: currentMonthStr,
@@ -258,7 +296,6 @@ export default function TaskScopeNav({
   };
 
   const handleSelectThisMonth = () => {
-    setActivePreset('this_month');
     onFiltersChange({
       year: currentYearStr,
       month: currentMonthStr,
@@ -272,7 +309,6 @@ export default function TaskScopeNav({
   };
 
   const handleSelectAllTime = () => {
-    setActivePreset('all_time');
     onFiltersChange({
       year: '',
       month: '',
@@ -286,7 +322,6 @@ export default function TaskScopeNav({
   };
 
   const handleMonthChange = (val: string) => {
-    setActivePreset('all_time');
     onFiltersChange({
       month: val,
       year: filters.year || (val ? currentYearStr : ''),
@@ -300,9 +335,9 @@ export default function TaskScopeNav({
   };
 
   const handleYearChange = (val: string) => {
-    setActivePreset('all_time');
     onFiltersChange({
       year: val,
+      month: val ? filters.month : '',
       weekIndex: undefined,
       weekStart: undefined,
       day: '',
@@ -313,7 +348,6 @@ export default function TaskScopeNav({
   };
 
   const handleReset = () => {
-    setActivePreset('this_month');
     onFiltersChange({
       year: currentYearStr,
       month: currentMonthStr,
@@ -324,16 +358,22 @@ export default function TaskScopeNav({
       dateTo: '',
       status: '',
       priority: '',
+      givenBy: '',
       search: '',
+      overdueOnly: undefined,
+      escalatedOnly: undefined,
+      sort: 'taskId',
+      order: 'desc',
       page: 1,
     });
   };
 
   const handleClearTimeFilters = () => {
-    setActivePreset('all_time');
     onFiltersChange({
+      year: '',
       month: '',
       weekIndex: undefined,
+      weekStart: undefined,
       day: '',
       dateFrom: '',
       dateTo: '',
@@ -345,8 +385,8 @@ export default function TaskScopeNav({
     const isSelected = filters.weekIndex === index;
     onFiltersChange({
       weekIndex: isSelected ? undefined : index,
-      dateFrom: isSelected ? '' : start.toISOString(),
-      dateTo: isSelected ? '' : end.toISOString(),
+      dateFrom: isSelected ? '' : toIsoDate(start),
+      dateTo: isSelected ? '' : toIsoDate(end),
       day: '',
       page: 1,
     });
@@ -356,8 +396,8 @@ export default function TaskScopeNav({
     const isSelected = filters.day === iso;
     onFiltersChange({
       day: isSelected ? '' : iso,
-      dateFrom: isSelected ? (selectedWeek?.start.toISOString() || '') : '',
-      dateTo: isSelected ? (selectedWeek?.end.toISOString() || '') : '',
+      dateFrom: isSelected && selectedWeek ? toIsoDate(selectedWeek.start) : '',
+      dateTo: isSelected && selectedWeek ? toIsoDate(selectedWeek.end) : '',
       page: 1,
     });
   };
@@ -454,6 +494,9 @@ export default function TaskScopeNav({
             <button
               type="button"
               onClick={handleReset}
+              disabled={isDefaultState}
+              aria-disabled={isDefaultState}
+              title={isDefaultState ? 'Filters are already at default' : 'Reset all filters to default'}
               className="scope-btn-reset"
             >
               Reset
@@ -464,6 +507,8 @@ export default function TaskScopeNav({
                 type="button"
                 onClick={handleSyncClick}
                 disabled={isSpinning}
+                aria-busy={isSpinning}
+                aria-label={isSpinning ? 'Syncing tasks' : 'Sync tasks'}
                 className="scope-btn-sync brutalist-hover"
                 title="Refresh task metrics"
               >
@@ -570,9 +615,9 @@ export default function TaskScopeNav({
                   · Week {selectedWeek.index} ({formatWeekRange(selectedWeek.start, selectedWeek.end)})
                 </span>
               )}
-              {filters.day && (
+              {formattedActiveDay && (
                 <span className="scope-active-sub scope-active-day">
-                  · Day: {filters.day}
+                  · Day: {formattedActiveDay}
                 </span>
               )}
             </div>
@@ -606,6 +651,7 @@ export default function TaskScopeNav({
               return (
                 <button
                   key={week.index}
+                  type="button"
                   className={`scope-week-btn brutalist-hover ${isSelected ? 'active' : ''}`}
                   onClick={() => handleWeekSelect(week.index, week.start, week.end)}
                   aria-pressed={isSelected}
@@ -630,6 +676,7 @@ export default function TaskScopeNav({
                   return (
                     <button
                       key={iso}
+                      type="button"
                       className={`scope-day-btn brutalist-hover ${isSelected ? 'active' : ''}`}
                       onClick={() => handleDaySelect(iso)}
                       aria-pressed={isSelected}
@@ -645,18 +692,39 @@ export default function TaskScopeNav({
         </div>
       )}
 
-      {!isToday && !filters.month && totalTasks !== undefined && (
+      {!isToday && !filters.month && (
         <div className="card animate-slide-down scope-weeks-card" style={{ display: 'flex', flexDirection: 'column' }}>
           <div className="scope-active-bar scope-active-bar--standalone">
             <div className="scope-active-bar-left">
               <span className="scope-active-label">Active Range:</span>
               <span className="scope-active-value">
-                {filters.year || 'All Time'}
+                {filters.year ? `All Months ${filters.year}` : 'All Time'}
               </span>
             </div>
 
             <div className="scope-active-bar-right">
               {renderTotalTasks()}
+              {totalTasks !== undefined && <span className="scope-active-divider" aria-hidden="true" />}
+              {filters.year ? (
+                <button
+                  type="button"
+                  onClick={handleClearTimeFilters}
+                  className="scope-clear-btn"
+                >
+                  <span>Clear Time Filters</span>
+                  <span className="scope-clear-btn-icon" aria-hidden="true">✕</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSelectThisMonth}
+                  className="scope-clear-btn"
+                  title="Switch to This Month to view weekly filters"
+                >
+                  <span>View This Month</span>
+                  <ArrowRight style={{ width: 12, height: 12 }} />
+                </button>
+              )}
             </div>
           </div>
         </div>

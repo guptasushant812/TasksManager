@@ -11,9 +11,7 @@ import FilterSortPanel from './FilterSortPanel';
 import ExportMenu from './ExportMenu';
 import { formatDate, getDayName, getWeeksInMonth, SHORT_MONTHS, toIsoDate } from '@/lib/dates';
 import EditTaskModal from './EditTaskModal';
-import NewTaskModal from './NewTaskModal';
 import {
-  saveNewTaskModal,
   getSavedTaskPanel,
   saveTaskPanel,
   clearTaskPanel,
@@ -21,7 +19,7 @@ import {
 import FollowUpPanel from '../follow-ups/FollowUpPanel';
 import FollowUpQuickAdd from '../follow-ups/FollowUpQuickAdd';
 import Link from 'next/link';
-import { showSuccessToast } from '@/lib/toast';
+import { showSuccessToast, showInfoToast } from '@/lib/toast';
 import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, ArrowRight, X, AlertTriangle } from 'lucide-react';
 import TaskErrorState from '../ui/TaskErrorState';
 
@@ -113,6 +111,34 @@ function getEmptyStateConfig({
           label: 'Clear Search',
           variant: 'primary',
           onClick: onClearSearch,
+        },
+      ],
+    };
+  }
+
+  if (isOverdueFilter) {
+    return {
+      title: 'No overdue follow-ups across active tasks',
+      description: 'All active tasks and scheduled follow-ups are currently within schedule.',
+      actions: [
+        {
+          label: 'Clear Overdue Filter',
+          variant: 'primary',
+          onClick: () => onFiltersChange({ overdueOnly: undefined, page: 1 }),
+        },
+      ],
+    };
+  }
+
+  if (isEscalatedFilter) {
+    return {
+      title: 'No escalated tasks across active tasks',
+      description: 'All active tasks are currently within the follow-up escalation threshold.',
+      actions: [
+        {
+          label: 'Clear Escalated Filter',
+          variant: 'primary',
+          onClick: () => onFiltersChange({ escalatedOnly: undefined, page: 1 }),
         },
       ],
     };
@@ -682,7 +708,7 @@ function getEmptyStateConfig({
 }
 
 export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false, onTotalCountChange }: TaskTableProps) {
-  const { filtersHydrated } = useTaskContext();
+  const { filtersHydrated, openNewTaskModal } = useTaskContext();
   const { tasks, pagination, loading, hasLoaded, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
   const hasUsableTaskData = hasLoaded || tasks.length > 0;
   const isInitialLoading = (!filtersHydrated || loading || !hasLoaded) && !hasUsableTaskData && !error;
@@ -693,10 +719,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   }, [onTotalCountChange, pagination?.total, isInitialLoading]);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedIdsRef = useRef<string[]>([]);
+  selectedIdsRef.current = selectedIds;
+  const selectModeRef = useRef(false);
+  selectModeRef.current = selectMode;
   const [showFilter, setShowFilter] = useState(false);
   const [searchInput, setSearchInput] = useState(filters.search || '');
   const [editTask, setEditTask] = useState<Task | null>(null);
-  const [showNewTaskModal, setShowNewTaskModal] = useState(false);
   const [followUpTask, setFollowUpTask] = useState<Task | null>(null);
   const [quickFollowUpTask, setQuickFollowUpTask] = useState<Task | null>(null);
   const panelHydratedRef = useRef(false);
@@ -828,6 +857,57 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [taskToDelete, showBulkDeleteConfirm, deleteErrorMsg, isDeleting]);
 
+  const filterSignature = useMemo(() => JSON.stringify({
+    year: filters.year || '',
+    month: filters.month || '',
+    weekStart: filters.weekStart || '',
+    weekIndex: filters.weekIndex ?? null,
+    day: filters.day || '',
+    dateFrom: filters.dateFrom || '',
+    dateTo: filters.dateTo || '',
+    status: filters.status || '',
+    priority: filters.priority || '',
+    givenBy: filters.givenBy || '',
+    search: filters.search || '',
+    overdueOnly: filters.overdueOnly || '',
+    escalatedOnly: filters.escalatedOnly || '',
+    hasFollowUps: filters.hasFollowUps || '',
+    sort: filters.sort || 'taskId',
+    order: filters.order || 'desc',
+    page: filters.page || 1,
+  }), [
+    filters.year,
+    filters.month,
+    filters.weekStart,
+    filters.weekIndex,
+    filters.day,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.status,
+    filters.priority,
+    filters.givenBy,
+    filters.search,
+    filters.overdueOnly,
+    filters.escalatedOnly,
+    filters.hasFollowUps,
+    filters.sort,
+    filters.order,
+    filters.page,
+  ]);
+  const prevFilterSignatureRef = useRef(filterSignature);
+
+  useEffect(() => {
+    if (filterSignature === prevFilterSignatureRef.current) return;
+    prevFilterSignatureRef.current = filterSignature;
+    if (selectedIdsRef.current.length > 0) {
+      setSelectedIds([]);
+      setSelectMode(false);
+      showInfoToast('Selection cleared because filters changed');
+    } else if (selectModeRef.current) {
+      setSelectMode(false);
+    }
+  }, [filterSignature]);
+
   // Keep searchInput in sync when reset or changed by parent filters
   useEffect(() => {
     setSearchInput(filters.search || '');
@@ -856,10 +936,10 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   }, []);
 
   const toggleSelectAll = () => {
-    if (selectedIds.length === tasks.length) {
+    if (selectedIds.length === displayedTasks.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(tasks.map((t) => t._id));
+      setSelectedIds(displayedTasks.map((t) => t._id));
     }
   };
 
@@ -889,18 +969,36 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   };
 
   const handleDeleteSelected = () => {
-    if (selectedIds.length === 0) return;
+    const visibleIds = new Set(displayedTasks.map((t) => t._id));
+    const validIds = selectedIds.filter((id) => visibleIds.has(id));
+    if (validIds.length === 0) {
+      setSelectedIds([]);
+      setSelectMode(false);
+      return;
+    }
+    if (validIds.length !== selectedIds.length) {
+      setSelectedIds(validIds);
+    }
     setShowBulkDeleteConfirm(true);
   };
 
   const executeBulkDelete = async () => {
     if (isDeleting || selectedIds.length === 0) return;
-    setIsDeleting(true);
-    try {
-      const count = selectedIds.length;
-      await deleteManyTasks(selectedIds);
+    const visibleIds = new Set(displayedTasks.map((t) => t._id));
+    const validIds = selectedIds.filter((id) => visibleIds.has(id));
+    if (validIds.length === 0) {
       setShowBulkDeleteConfirm(false);
       setSelectedIds([]);
+      setSelectMode(false);
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      const count = validIds.length;
+      await deleteManyTasks(validIds);
+      setShowBulkDeleteConfirm(false);
+      setSelectedIds([]);
+      setSelectMode(false);
       fetchTasks({ ...filters, limit: tableLimit });
       showToast(`Successfully deleted ${count} task${count > 1 ? 's' : ''}`);
     } catch (err) {
@@ -980,12 +1078,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
     return `${basePath}${buildQueryString(p)}`;
   }, [filters, isCustomSort]);
 
+  const hasCustomDateRange = filters.weekIndex === undefined && Boolean(filters.dateFrom || filters.dateTo);
+
   const activeFiltersCount = [
     filters.status,
     filters.priority,
     filters.givenBy,
-    filters.dateFrom,
-    filters.dateTo,
+    hasCustomDateRange ? (filters.dateFrom || filters.dateTo) : '',
     filters.overdueOnly === 'true' ? 'overdue' : '',
     filters.escalatedOnly === 'true' ? 'escalated' : '',
     isCustomSort ? 'customSort' : '',
@@ -1055,10 +1154,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                 filters={filters}
                 selectedIds={selectedIds}
                 totalTasks={selectedIds.length > 0 ? selectedIds.length : (pagination?.total ?? tasks.length)}
-                onAddNewTask={() => {
-                  setShowNewTaskModal(true);
-                  saveNewTaskModal(true, null);
-                }}
+                onAddNewTask={() => openNewTaskModal(null)}
               />
             </div>
           </div>
@@ -1101,12 +1197,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
 
           {filters.overdueOnly === 'true' && (
             <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(239, 68, 68, 0.12)', border: '1px solid var(--high)', padding: '3px 8px', color: 'var(--high)' }}>
-              <span>Filter: <strong>Overdue Follow-Ups</strong></span>
+              <span>Filter: <strong>Overdue Follow-Ups (All active)</strong></span>
               <button
                 type="button"
                 onClick={() => onFiltersChange({ overdueOnly: undefined, page: 1 })}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--high)', padding: 0, display: 'inline-flex' }}
                 title="Remove overdue filter"
+                aria-label="Remove overdue filter"
               >
                 <X style={{ width: 12, height: 12 }} />
               </button>
@@ -1115,12 +1212,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
 
           {filters.escalatedOnly === 'true' && (
             <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(234, 179, 8, 0.12)', border: '1px solid var(--medium)', padding: '3px 8px', color: 'var(--medium)' }}>
-              <span>Filter: <strong>Escalated Tasks</strong></span>
+              <span>Filter: <strong>Escalated Tasks (All active)</strong></span>
               <button
                 type="button"
                 onClick={() => onFiltersChange({ escalatedOnly: undefined, page: 1 })}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--medium)', padding: 0, display: 'inline-flex' }}
                 title="Remove escalation filter"
+                aria-label="Remove escalation filter"
               >
                 <X style={{ width: 12, height: 12 }} />
               </button>
@@ -1155,14 +1253,15 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             </span>
           )}
 
-          {(filters.dateFrom || filters.dateTo) && (
+          {hasCustomDateRange && (
             <span className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'var(--bg-elevated)', border: '1px solid var(--border)', padding: '3px 8px' }}>
               <span>Date: <strong>{filters.dateFrom || 'Any'} → {filters.dateTo || 'Any'}</strong></span>
               <button
                 type="button"
-                onClick={() => onFiltersChange({ dateFrom: '', dateTo: '', page: 1 })}
+                onClick={() => onFiltersChange({ dateFrom: '', dateTo: '', weekIndex: undefined, page: 1 })}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0, display: 'inline-flex' }}
                 title="Remove date range filter"
+                aria-label="Remove date range filter"
               >
                 <X style={{ width: 12, height: 12 }} />
               </button>
@@ -1185,7 +1284,17 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
 
           <button
             type="button"
-            onClick={() => onFiltersChange({ status: '', priority: '', givenBy: '', dateFrom: '', dateTo: '', sort: 'taskId', order: 'desc', page: 1 })}
+            onClick={() => onFiltersChange({
+              status: '',
+              priority: '',
+              givenBy: '',
+              overdueOnly: undefined,
+              escalatedOnly: undefined,
+              ...(hasCustomDateRange ? { dateFrom: '', dateTo: '' } : {}),
+              sort: 'taskId',
+              order: 'desc',
+              page: 1,
+            })}
             style={{
               background: 'transparent',
               border: 'none',
@@ -1222,41 +1331,60 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             <table className="task-table">
               <thead>
                 <tr>
-                  {SORT_COLUMNS.map((col) => (
-                    <th
-                      key={col.key}
-                      onClick={() => {
-                        if (col.key === 'taskId' && selectMode) { toggleSelectAll(); return; }
-                        handleSort(col.key);
-                      }}
-                      style={{
-                        cursor: col.key === 'actions' ? 'default' : 'pointer',
-                        ...((col.key === 'taskId' || col.key === 'date' || col.key === 'priority' || col.key === 'workStatus' || col.key === 'actions') && {
-                          padding: '12px 8px',
-                          width: '1%',
-                        }),
-                        ...(col.key === 'taskId' && { textAlign: 'center' }),
-                      }}
-                    >
-                      {col.key === 'taskId' && selectMode ? (
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.length === displayedTasks.length && displayedTasks.length > 0}
-                          onChange={toggleSelectAll}
-                          style={{ width: 14, height: 14, accentColor: 'var(--accent)', cursor: 'pointer' }}
-                        />
-                      ) : (
-                        <span>
-                          {col.label}
-                          {(filters.sort === col.key || (col.key === 'taskId' && (!filters.sort || filters.sort === 'taskId'))) && (
-                            <span style={{ marginLeft: 4, opacity: 0.6 }}>
-                              {filters.order === 'asc' ? '↑' : '↓'}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </th>
-                  ))}
+                  {SORT_COLUMNS.map((col) => {
+                    const isSortable = ['taskId', 'title', 'date', 'dueDate', 'priority', 'workStatus', 'createdAt'].includes(col.key);
+                    const isSortedCol = filters.sort === col.key || (col.key === 'taskId' && (!filters.sort || filters.sort === 'taskId'));
+                    const ariaSort = isSortable
+                      ? (isSortedCol ? (filters.order === 'asc' ? 'ascending' : 'descending') : 'none')
+                      : undefined;
+
+                    return (
+                      <th
+                        key={col.key}
+                        aria-sort={ariaSort}
+                        onClick={() => {
+                          if (col.key === 'taskId' && selectMode) { toggleSelectAll(); return; }
+                          if (isSortable) handleSort(col.key);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!isSortable || (col.key === 'taskId' && selectMode)) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSort(col.key);
+                          }
+                        }}
+                        tabIndex={isSortable && !(col.key === 'taskId' && selectMode) ? 0 : undefined}
+                        role={isSortable && !(col.key === 'taskId' && selectMode) ? 'button' : undefined}
+                        style={{
+                          cursor: isSortable || (col.key === 'taskId' && selectMode) ? 'pointer' : 'default',
+                          ...((col.key === 'taskId' || col.key === 'date' || col.key === 'priority' || col.key === 'workStatus' || col.key === 'actions') && {
+                            padding: '12px 8px',
+                            width: '1%',
+                          }),
+                          ...(col.key === 'taskId' && { textAlign: 'center' }),
+                        }}
+                      >
+                        {col.key === 'taskId' && selectMode ? (
+                          <input
+                            type="checkbox"
+                            aria-label="Select all visible tasks"
+                            checked={selectedIds.length === displayedTasks.length && displayedTasks.length > 0}
+                            onChange={toggleSelectAll}
+                            style={{ width: 14, height: 14, accentColor: 'var(--accent)', cursor: 'pointer' }}
+                          />
+                        ) : (
+                          <span>
+                            {col.label}
+                            {isSortedCol && (
+                              <span style={{ marginLeft: 4, opacity: 0.6 }}>
+                                {filters.order === 'asc' ? '↑' : '↓'}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -1273,10 +1401,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
                     const emptyState = getEmptyStateConfig({
                       filters,
                       onFiltersChange,
-                      onAddNewTask: () => {
-                        setShowNewTaskModal(true);
-                        saveNewTaskModal(true, null);
-                      },
+                      onAddNewTask: () => openNewTaskModal(null),
                       onClearSearch: () => {
                         setSearchInput('');
                         onFiltersChange({ search: '', page: 1 });
@@ -1505,22 +1630,6 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             setEditTask(null);
             fetchTasks({ ...filters, limit: tableLimit });
             showToast(msg || 'Task updated successfully');
-          }}
-        />
-      )}
-
-      {showNewTaskModal && (
-        <NewTaskModal
-          defaultFilters={filters}
-          onModeChange={(mode) => saveNewTaskModal(true, mode)}
-          onClose={() => {
-            setShowNewTaskModal(false);
-            saveNewTaskModal(false, null);
-          }}
-          onSaved={() => {
-            setShowNewTaskModal(false);
-            saveNewTaskModal(false, null);
-            fetchTasks({ ...filters, limit: tableLimit });
           }}
         />
       )}
