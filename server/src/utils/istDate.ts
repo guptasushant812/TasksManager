@@ -106,6 +106,22 @@ export function nowIST(): string {
   return formatToIST(new Date()) || '';
 }
 
+export function getISTStartOfToday(now: Date = new Date()): Date {
+  const parts = getISTDateParts(now);
+  if (!parts) return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yyyy = String(parts.year).padStart(4, '0');
+  const mm = String(parts.month).padStart(2, '0');
+  const dd = String(parts.day).padStart(2, '0');
+  return new Date(`${yyyy}-${mm}-${dd}T00:00:00.000${parts.offset}`);
+}
+
+export function isDateOverdueInIST(dateVal?: Date | string | number | null, now: Date = new Date()): boolean {
+  if (!dateVal) return false;
+  const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+  if (isNaN(d.getTime())) return false;
+  return d < getISTStartOfToday(now);
+}
+
 export function applyISTTimestamps(schema: Schema, additionalDateFields: string[] = []): void {
   const schemaFields: Record<string, any> = {
     createdAtIST: { type: String, default: null },

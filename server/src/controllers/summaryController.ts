@@ -3,6 +3,7 @@ import { PipelineStage } from 'mongoose';
 import Task from '../models/Task';
 import EscalationSettings from '../models/EscalationSettings';
 import { buildQuery } from '../utils/buildQuery';
+import { isDateOverdueInIST } from '../utils/istDate';
 
 export async function getSummary(req: Request, res: Response, next: NextFunction) {
   try {
@@ -72,8 +73,8 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
 
     for (const task of activeTasksData) {
       const nextFuDate = task.lastFu?.nextFollowUpDate ? new Date(task.lastFu.nextFollowUpDate) : null;
-      const isFuOverdue = Boolean(nextFuDate && nextFuDate < now);
-      const isDueOverdue = Boolean(task.dueDate && new Date(task.dueDate) < now);
+      const isFuOverdue = isDateOverdueInIST(nextFuDate, now);
+      const isDueOverdue = isDateOverdueInIST(task.dueDate, now);
 
       if (isFuOverdue || isDueOverdue) {
         overdueFollowUps++;
@@ -82,8 +83,8 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
             _id: String(task._id),
             taskId: task.taskId,
             title: task.title,
-            dueDate: task.dueDate ? new Date(task.dueDate).toISOString() : null,
-            nextFollowUpDate: nextFuDate ? nextFuDate.toISOString() : null,
+            dueDate: task.dueDate && !isNaN(new Date(task.dueDate).getTime()) ? new Date(task.dueDate).toISOString() : null,
+            nextFollowUpDate: nextFuDate && !isNaN(nextFuDate.getTime()) ? nextFuDate.toISOString() : null,
           });
         }
       }
