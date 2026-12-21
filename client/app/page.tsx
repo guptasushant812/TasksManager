@@ -44,7 +44,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <section>
+        <section aria-label="Time scope filters">
           <DashboardScopeBar
             filters={filters}
             onFiltersChange={handleFiltersChange}
@@ -56,7 +56,7 @@ export default function DashboardPage() {
           />
         </section>
 
-        <section>
+        <section aria-label="Task summary metrics">
           <SummaryCards
             summary={summary}
             loading={summaryLoading || !filtersHydrated}
@@ -71,7 +71,7 @@ export default function DashboardPage() {
           />
         </section>
 
-        <section style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <section aria-label="Tasks overview" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBlockEnd: 16 }}>
             <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
               Tasks Overview {activeFilterSuffix}

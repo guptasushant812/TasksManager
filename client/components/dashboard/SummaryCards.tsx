@@ -48,10 +48,10 @@ const SECONDARY_CARDS: SecondaryCardConfig[] = [
     getCount: (s) => s.overdueFollowUps || 0,
     getSubtitle: (isActive, count) =>
       isActive
-        ? 'Filtered · Click to clear'
+        ? 'Filtered (all active) · Click to clear'
         : count
         ? `${count} awaiting response · Click to filter`
-        : 'No overdue items · Click to filter',
+        : 'No overdue items',
   },
   {
     key: 'escalated',
@@ -65,10 +65,10 @@ const SECONDARY_CARDS: SecondaryCardConfig[] = [
     getCount: (s) => s.escalatedTasks || 0,
     getSubtitle: (isActive, count) =>
       isActive
-        ? 'Filtered · Click to clear'
+        ? 'Filtered (all active) · Click to clear'
         : count
         ? `${count} threshold alerts · Click to filter`
-        : 'All within threshold · Click to filter',
+        : 'All within threshold',
   },
 ];
 
@@ -209,25 +209,29 @@ export default function SummaryCards({
             const isActive = activeSecondaryFilter === key;
             const count = getCount(summary);
             const hasItems = count > 0;
+            const isInteractive = isActive || hasItems;
 
             return (
               <div
                 key={key}
                 id={id}
-                className={`summary-action-card brutalist-hover ${isActive ? activeClass : ''}`}
-                onClick={() => onSecondaryFilterClick?.(key)}
+                className={`summary-action-card ${isInteractive ? 'brutalist-hover ' : ''}${isActive ? activeClass : ''}`}
+                onClick={isInteractive ? () => onSecondaryFilterClick?.(key) : undefined}
                 role="button"
-                tabIndex={0}
+                tabIndex={isInteractive ? 0 : -1}
                 aria-pressed={isActive}
-                aria-label={`Filter by ${label.toLowerCase()}: ${count} tasks`}
-                onKeyDown={(e) => {
+                aria-disabled={!isInteractive}
+                aria-label={isInteractive
+                  ? `Filter by ${label.toLowerCase()}: ${count} tasks`
+                  : `${label}: 0 tasks`}
+                onKeyDown={isInteractive ? (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     onSecondaryFilterClick?.(key);
                   }
-                }}
+                } : undefined}
                 style={{
-                  cursor: 'pointer',
+                  cursor: isInteractive ? 'pointer' : 'default',
                   borderInlineStart: (isActive || hasItems)
                     ? `4px solid ${colorVar}`
                     : 'var(--border-width-layout) solid var(--border)',
@@ -272,13 +276,15 @@ export default function SummaryCards({
                       {count}
                     </span>
                   )}
-                  <div style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: isActive ? colorVar : 'transparent',
-                    boxShadow: isActive ? `0 0 6px ${colorVar}` : 'none',
-                  }} />
+                  {isActive && (
+                    <div style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: colorVar,
+                      boxShadow: `0 0 6px ${colorVar}`,
+                    }} />
+                  )}
                 </div>
               </div>
             );
