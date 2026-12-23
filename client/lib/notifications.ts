@@ -1,4 +1,5 @@
 import { Priority, Summary } from '@/types/task';
+import { NotificationToneId } from './notificationSound';
 
 export type NotificationReason = 'overdue' | 'escalated';
 
@@ -8,7 +9,7 @@ export interface NotificationPreferences {
   overdueAlerts: boolean;
   escalationAlerts: boolean;
   soundAlerts: boolean;
-  dailyDigest: boolean;
+  soundTone: NotificationToneId;
   desktopAlerts: boolean;
 }
 
@@ -16,7 +17,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   overdueAlerts: true,
   escalationAlerts: true,
   soundAlerts: false,
-  dailyDigest: true,
+  soundTone: 'chime',
   desktopAlerts: false,
 };
 

@@ -6,12 +6,30 @@ import { useEscalation } from '@/hooks/useEscalation';
 import { apiFetch } from '@/lib/api';
 import {
   lockSession,
-  updateSecurityTimeout,
   getSecurityConfig,
   TIMEOUT_OPTIONS,
   formatTimeoutDuration,
   DEFAULT_TIMEOUT_MS,
 } from '@/lib/sessionManager';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NotificationPreferences,
+} from '@/lib/notifications';
+import {
+  NOTIFICATION_TONES,
+  NotificationToneId,
+  isAudioPlaybackSupported,
+  playNotificationTone,
+} from '@/lib/notificationSound';
+import {
+  getLocalNotificationPreferences,
+  getLocalTheme,
+  setAccountNotificationPreferences,
+  setAccountSecurityTimeout,
+  setAccountTheme,
+  subscribeToAccountPreferences,
+  ThemeId,
+} from '@/lib/accountSync';
 import EscalationRecipientsManager from '@/components/follow-ups/EscalationRecipientsManager';
 import AiEngineConfig from '@/components/settings/AiEngineConfig';
 import { RecipientItem } from '@/types/escalation';
@@ -229,42 +247,30 @@ export default function SettingsPage() {
   const [timeoutSavedMsg, setTimeoutSavedMsg] = useState('');
   const [selectedTimeoutMs, setSelectedTimeoutMs] = useState<number>(() => getSecurityConfig().timeoutMs);
 
-  // Notifications preferences state (persisted locally)
-  const [notifPreferences, setNotifPreferences] = useState({
-    overdueAlerts: true,
-    escalationAlerts: true,
-    soundAlerts: false,
-    dailyDigest: true,
-    desktopAlerts: false,
-  });
+  // Notifications preferences state (synced via accountSync)
+  const [notifPreferences, setNotifPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const [notifSaved, setNotifSaved] = useState(false);
   const [desktopNotifBlocked, setDesktopNotifBlocked] = useState(false);
+  const [audioStatusMsg, setAudioStatusMsg] = useState<string | null>(null);
+  const [audioSupported, setAudioSupported] = useState(true);
 
   useEffect(() => {
-    try {
-      let saved = localStorage.theme || document.documentElement.getAttribute('data-theme') || 'dark';
-      if (!THEME_OPTIONS.some(t => t.id === saved)) {
-        saved = 'dark';
-        localStorage.theme = 'dark';
-        document.documentElement.setAttribute('data-theme', 'dark');
-        document.documentElement.classList.add('dark');
-      } else if (LIGHT_THEMES.includes(saved)) {
-        document.documentElement.classList.remove('dark');
-      } else {
-        document.documentElement.classList.add('dark');
-      }
-      setCurrentTheme(saved);
-    } catch {}
+    const syncLocalState = () => {
+      setCurrentTheme(getLocalTheme());
+      setNotifPreferences(getLocalNotificationPreferences());
+      setSelectedTimeoutMs(getSecurityConfig().timeoutMs);
+    };
+
+    syncLocalState();
 
     try {
-      const savedNotifs = localStorage.getItem('notificationPreferences');
-      if (savedNotifs) {
-        setNotifPreferences(prev => ({ ...prev, ...JSON.parse(savedNotifs) }));
-      }
+      setAudioSupported(isAudioPlaybackSupported());
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'denied') {
         setDesktopNotifBlocked(true);
       }
     } catch {}
+
+    return subscribeToAccountPreferences(syncLocalState);
   }, []);
 
   const handleSelectTheme = (newThemeId: string) => {
@@ -274,28 +280,19 @@ export default function SettingsPage() {
 
   const handleConfirmTheme = () => {
     if (!pendingTheme) return;
-    const themeId = pendingTheme;
-    document.documentElement.setAttribute('data-theme', themeId);
-    if (LIGHT_THEMES.includes(themeId)) {
-      document.documentElement.classList.remove('dark');
-    } else {
-      document.documentElement.classList.add('dark');
-    }
-    localStorage.theme = themeId;
-    setTimeout(() => {
-      window.dispatchEvent(new Event('storage'));
-    }, 0);
+    const themeId = pendingTheme as ThemeId;
     setCurrentTheme(themeId);
     setPendingTheme(null);
     setThemeSuccess(true);
     setTimeout(() => setThemeSuccess(false), 3000);
+    void setAccountTheme(themeId);
   };
 
   const handleCancelTheme = () => {
     setPendingTheme(null);
   };
 
-  const handleToggleNotif = async (key: keyof typeof notifPreferences) => {
+  const handleToggleNotif = async (key: 'overdueAlerts' | 'escalationAlerts' | 'soundAlerts' | 'desktopAlerts') => {
     const nextVal = !notifPreferences[key];
 
     if (key === 'desktopAlerts' && nextVal && typeof window !== 'undefined' && 'Notification' in window) {
@@ -320,14 +317,27 @@ export default function SettingsPage() {
     setNotifPreferences(updated);
     setNotifSaved(true);
     setTimeout(() => setNotifSaved(false), 2500);
+    void setAccountNotificationPreferences(updated);
+  };
 
-    try {
-      localStorage.setItem('notificationPreferences', JSON.stringify(updated));
-      setTimeout(() => {
-        window.dispatchEvent(new Event('storage'));
-        window.dispatchEvent(new CustomEvent('notificationPreferencesChanged', { detail: updated }));
-      }, 0);
-    } catch {}
+  const handleToneChange = (tone: NotificationToneId) => {
+    const updated = { ...notifPreferences, soundTone: tone };
+    setNotifPreferences(updated);
+    setNotifSaved(true);
+    setTimeout(() => setNotifSaved(false), 2500);
+    void setAccountNotificationPreferences(updated);
+  };
+
+  const handlePreviewTone = async () => {
+    setAudioStatusMsg(null);
+    const result = await playNotificationTone(notifPreferences.soundTone, { fromUserGesture: true });
+    if (!result.played) {
+      setAudioStatusMsg(
+        result.reason === 'unsupported'
+          ? 'Audio playback is not supported in this browser.'
+          : 'Browser blocked audio playback. Interact with the page or check site sound permissions.'
+      );
+    }
   };
 
   const handlePasswordUpdate = async (e?: React.FormEvent) => {
@@ -822,6 +832,30 @@ export default function SettingsPage() {
                       </div>
                     )}
 
+                    {/* SMTP Delivery Status */}
+                    {settings && (
+                      <div
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: 'var(--radius-md, 6px)',
+                          border: `1px solid ${settings.smtpConfigured ? 'rgba(34, 197, 94, 0.3)' : 'rgba(245, 158, 11, 0.35)'}`,
+                          background: settings.smtpConfigured ? 'rgba(34, 197, 94, 0.06)' : 'rgba(245, 158, 11, 0.08)',
+                          color: settings.smtpConfigured ? 'var(--completed)' : 'var(--pending)',
+                          fontSize: 12.5,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        {settings.smtpConfigured ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                        <span>
+                          {settings.smtpConfigured
+                            ? 'Email delivery is configured (SMTP credentials detected on server).'
+                            : 'SMTP credentials are not configured on the server. Escalations will be logged as failed until SMTP is set.'}
+                        </span>
+                      </div>
+                    )}
+
                     {/* Enable Toggle */}
                     <div className="settings-row">
                       <div className="settings-row-text">
@@ -980,9 +1014,9 @@ export default function SettingsPage() {
                   {/* Overdue Alerts */}
                   <div className="settings-row">
                     <div className="settings-row-text">
-                      <div className="settings-row-title">Overdue Milestone Warnings</div>
+                      <div className="settings-row-title">Overdue Follow-Up Alerts</div>
                       <p className="settings-row-desc">
-                        Highlight overdue tasks and follow-ups with high-priority amber/red indicators.
+                        Include overdue follow-up items in the header Notification Center and alert counters.
                       </p>
                     </div>
                     <div className="settings-row-action">
@@ -1023,9 +1057,9 @@ export default function SettingsPage() {
                   {/* Escalation Alerts */}
                   <div className="settings-row">
                     <div className="settings-row-text">
-                      <div className="settings-row-title">Escalation Notification Banner</div>
+                      <div className="settings-row-title">Escalated Task Alerts</div>
                       <p className="settings-row-desc">
-                        Show real-time alerts in the top Notification Center when tasks exceed threshold.
+                        Include tasks that exceeded the follow-up threshold in the header Notification Center.
                       </p>
                     </div>
                     <div className="settings-row-action">
@@ -1063,55 +1097,12 @@ export default function SettingsPage() {
 
                   <div style={{ height: 1, background: 'var(--border-subtle)' }} />
 
-                  {/* Daily Morning Digest */}
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <div className="settings-row-title">Daily Morning Digest</div>
-                      <p className="settings-row-desc">
-                        Show a quick status breakdown of today&apos;s pending tasks upon first dashboard visit.
-                      </p>
-                    </div>
-                    <div className="settings-row-action">
-                      <button
-                        onClick={() => handleToggleNotif('dailyDigest')}
-                        role="switch"
-                        aria-checked={notifPreferences.dailyDigest}
-                        type="button"
-                        style={{
-                          width: 44,
-                          height: 24,
-                          borderRadius: 24,
-                          flexShrink: 0,
-                          background: notifPreferences.dailyDigest ? 'var(--accent)' : 'var(--bg-elevated)',
-                          border: `1px solid ${notifPreferences.dailyDigest ? 'var(--accent)' : 'var(--border)'}`,
-                          position: 'relative',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s',
-                        }}
-                      >
-                        <div style={{
-                          width: 18,
-                          height: 18,
-                          borderRadius: '50%',
-                          background: '#fff',
-                          position: 'absolute',
-                          top: 2,
-                          left: notifPreferences.dailyDigest ? 22 : 2,
-                          transition: 'left 0.2s var(--ease-smooth)',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.25)'
-                        }} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{ height: 1, background: 'var(--border-subtle)' }} />
-
                   {/* Audible Feedback */}
                   <div className="settings-row">
                     <div className="settings-row-text">
-                      <div className="settings-row-title">Subtle Audio Cues</div>
+                      <div className="settings-row-title">Notification Sound Cues</div>
                       <p className="settings-row-desc">
-                        Play brief audio tones when completing tasks or resolving overdue items.
+                        Play a brief tone when new overdue or escalated alerts appear, or when opening notifications.
                       </p>
                     </div>
                     <div className="settings-row-action">
@@ -1143,6 +1134,52 @@ export default function SettingsPage() {
                           transition: 'left 0.2s var(--ease-smooth)',
                           boxShadow: '0 1px 3px rgba(0,0,0,0.25)'
                         }} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Sound Tone Selector & Preview */}
+                  <div className="settings-row" style={{ opacity: audioSupported ? 1 : 0.6 }}>
+                    <div className="settings-row-text">
+                      <div className="settings-row-title">Notification Tone</div>
+                      <p className="settings-row-desc">
+                        Choose the audio cue played for in-app alert chimes.
+                        {!audioSupported && (
+                          <span style={{ display: 'block', color: 'var(--high)', marginTop: 4, fontSize: 12 }}>
+                            Web Audio API is not available in this browser.
+                          </span>
+                        )}
+                        {audioStatusMsg && (
+                          <span style={{ display: 'block', color: 'var(--high)', marginTop: 4, fontSize: 12 }}>
+                            {audioStatusMsg}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="settings-row-action" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <select
+                        className="input"
+                        aria-label="Notification Tone"
+                        value={notifPreferences.soundTone || 'chime'}
+                        onChange={(e) => handleToneChange(e.target.value as NotificationToneId)}
+                        disabled={!audioSupported}
+                        style={{ minWidth: 150, fontSize: 13, padding: '7px 10px' }}
+                      >
+                        {NOTIFICATION_TONES.map((tone) => (
+                          <option key={tone.id} value={tone.id}>
+                            {tone.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={handlePreviewTone}
+                        disabled={!audioSupported}
+                        style={{ fontSize: 12.5, padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <Volume2 size={14} />
+                        Preview
                       </button>
                     </div>
                   </div>
@@ -1378,7 +1415,7 @@ export default function SettingsPage() {
                         onChange={(e) => {
                           const val = parseInt(e.target.value, 10);
                           setSelectedTimeoutMs(val);
-                          updateSecurityTimeout(val);
+                          void setAccountSecurityTimeout(val);
                           const message = val === 0
                             ? 'Auto-lock inactivity timeout set to Never.'
                             : `Auto-lock inactivity timeout set to ${formatTimeoutDuration(val)}.`;
