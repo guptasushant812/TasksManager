@@ -3,7 +3,9 @@ import { isIP } from 'net';
 
 export interface ParsedClientInfo {
   browser: string;
+  browserVersion: string | null;
   os: string;
+  osVersion: string | null;
   device: string;
   ipAddress: string;
 }
@@ -72,23 +74,54 @@ export function parseClientInfo(
 
   const ua = userAgent.toLowerCase();
 
-  // Determine Operating System
   let os = 'Unknown OS';
-  if (ua.includes('win')) os = 'Windows';
-  else if (ua.includes('mac') && !ua.includes('iphone') && !ua.includes('ipad')) os = 'macOS';
-  else if (ua.includes('android')) os = 'Android';
-  else if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) os = 'iOS';
-  else if (ua.includes('linux')) os = 'Linux';
+  let osVersion: string | null = null;
+  if (ua.includes('windows nt')) {
+    os = 'Windows';
+    if (ua.includes('windows nt 10.0')) osVersion = '10/11';
+    else if (ua.includes('windows nt 6.3')) osVersion = '8.1';
+    else if (ua.includes('windows nt 6.2')) osVersion = '8';
+    else if (ua.includes('windows nt 6.1')) osVersion = '7';
+  } else if (ua.includes('android')) {
+    os = 'Android';
+    const match = userAgent.match(/Android\s+([\d.]+)/i);
+    if (match) osVersion = match[1];
+  } else if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) {
+    os = 'iOS';
+    const match = userAgent.match(/(?:iPhone|CPU(?:\s+iPhone)?)\s+OS\s+([\d_]+)/i);
+    if (match) osVersion = match[1].replace(/_/g, '.');
+  } else if (ua.includes('mac os x') || ua.includes('macintosh')) {
+    os = 'macOS';
+    const match = userAgent.match(/Mac OS X\s+([\d_.]+)/i);
+    if (match) osVersion = match[1].replace(/_/g, '.');
+  } else if (ua.includes('linux')) {
+    os = 'Linux';
+  }
 
-  // Determine Browser
   let browser = 'Unknown Browser';
-  if (ua.includes('edg/')) browser = 'Microsoft Edge';
-  else if (ua.includes('chrome/') && !ua.includes('edg/')) browser = 'Google Chrome';
-  else if (ua.includes('firefox/')) browser = 'Mozilla Firefox';
-  else if (ua.includes('safari/') && !ua.includes('chrome/')) browser = 'Apple Safari';
-  else if (ua.includes('opera') || ua.includes('opr/')) browser = 'Opera';
+  let browserVersion: string | null = null;
+  if (ua.includes('edg/')) {
+    browser = 'Microsoft Edge';
+    const match = userAgent.match(/Edg\/([\d.]+)/i);
+    if (match) browserVersion = match[1];
+  } else if (ua.includes('opr/') || ua.includes('opera')) {
+    browser = 'Opera';
+    const match = userAgent.match(/(?:OPR|Opera)\/([\d.]+)/i);
+    if (match) browserVersion = match[1];
+  } else if (ua.includes('chrome/')) {
+    browser = 'Google Chrome';
+    const match = userAgent.match(/Chrome\/([\d.]+)/i);
+    if (match) browserVersion = match[1];
+  } else if (ua.includes('firefox/')) {
+    browser = 'Mozilla Firefox';
+    const match = userAgent.match(/Firefox\/([\d.]+)/i);
+    if (match) browserVersion = match[1];
+  } else if (ua.includes('safari/')) {
+    browser = 'Apple Safari';
+    const match = userAgent.match(/Version\/([\d.]+)/i);
+    if (match) browserVersion = match[1];
+  }
 
-  // Determine Device category
   let device = 'Desktop';
   if (ua.includes('mobile') || ua.includes('iphone') || (ua.includes('android') && !ua.includes('tablet'))) {
     device = 'Mobile';
@@ -96,5 +129,5 @@ export function parseClientInfo(
     device = 'Tablet';
   }
 
-  return { browser, os, device, ipAddress };
+  return { browser, browserVersion, os, osVersion, device, ipAddress };
 }

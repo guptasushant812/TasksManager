@@ -61,6 +61,10 @@ export interface ISharedAccessAudit extends Document {
   device: string;
   userAgent: string;
   details?: string | null;
+  reason?: string | null;
+  previousState?: Record<string, unknown> | null;
+  newState?: Record<string, unknown> | null;
+  idempotencyKey?: string;
   metadata?: Record<string, unknown> | null;
   timestamp: Date;
   timestampIST?: string | null;
@@ -150,6 +154,10 @@ const SharedAccessAuditSchema = new Schema<ISharedAccessAudit>(
     device: { type: String, default: 'Desktop' },
     userAgent: { type: String, default: '' },
     details: { type: String, default: null },
+    reason: { type: String, default: null },
+    previousState: { type: Schema.Types.Mixed, default: null },
+    newState: { type: Schema.Types.Mixed, default: null },
+    idempotencyKey: { type: String, default: undefined },
     metadata: { type: Schema.Types.Mixed, default: null },
     timestamp: { type: Date, default: Date.now },
     isHidden: { type: Boolean, default: false },
@@ -162,9 +170,13 @@ SharedAccessAuditSchema.index({ resourceKey: 1, timestamp: -1 });
 SharedAccessAuditSchema.index({ resourceKey: 1, isHidden: 1, timestamp: -1 });
 SharedAccessAuditSchema.index({ eventType: 1, timestamp: -1 });
 SharedAccessAuditSchema.index({ recipientId: 1, timestamp: -1 });
+SharedAccessAuditSchema.index({ resourceKey: 1, recipientId: 1, timestamp: -1 });
+SharedAccessAuditSchema.index({ resourceKey: 1, sessionId: 1, timestamp: -1 });
+SharedAccessAuditSchema.index({ resourceKey: 1, outcome: 1, timestamp: -1 });
 SharedAccessAuditSchema.index({ temporaryLinkId: 1, timestamp: -1 });
 SharedAccessAuditSchema.index({ outcome: 1, timestamp: -1 });
 SharedAccessAuditSchema.index({ accessMethod: 1, timestamp: -1 });
+SharedAccessAuditSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 SharedAccessAuditSchema.pre(['updateOne', 'updateMany', 'findOneAndUpdate'], function (next) {
   const update = this.getUpdate() as Record<string, unknown> | undefined;

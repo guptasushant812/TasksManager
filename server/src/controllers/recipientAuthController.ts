@@ -372,15 +372,27 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
     await Promise.all([resetRateLimit(ipLimitKey), resetRateLimit(emailLimitKey)]).catch(() => {});
 
     recipient.failedAttempts = 0;
-    recipient.lockedUntil = null;
-    recipient.lastFailedAt = null;
-    recipient.totalAuthentications = (recipient.totalAuthentications || 0) + 1;
-    if (!recipient.firstAccessedAt) {
-      recipient.firstAccessedAt = now;
-    }
-    recipient.lastAccessedAt = now;
-    await recipient.save();
+    const fencedRecipient = await SharedRecipient.findOneAndUpdate(
+      { _id: recipient._id },
+      {
+        $inc: { sessionGeneration: 1, totalAuthentications: 1 },
+        $set: {
+          failedAttempts: 0,
+          lockedUntil: null,
+          lastFailedAt: null,
+          lastAccessedAt: now,
+          ...(recipient.firstAccessedAt ? {} : { firstAccessedAt: now }),
+        },
+      },
+      { new: true }
+    );
 
+    if (!fencedRecipient) {
+      res.status(404).json({ error: 'Recipient not found.' });
+      return;
+    }
+
+    const claimedGen = fencedRecipient.sessionGeneration || 1;
     const existingCookies = parseCookies(req.headers.cookie);
     const oldCookieToken = existingCookies[RECIPIENT_SESSION_COOKIE];
 
@@ -392,23 +404,39 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
     }
 
     const sessionToken = generateSessionToken();
-    const { createdSession, replacedCount } = await withOptionalTransaction(async (txSession) => {
-      const replaceRes = await SharedSession.updateMany(
-        { recipientId: recipient._id, accessMethod: 'private_recipient', status: 'active' },
-        {
-          $set: {
-            status: 'revoked',
-            revokedAt: now,
-            loggedOutAt: now,
-            revokedReason: SESSION_REPLACED_REASON,
-          },
-        },
-        txSession ? { session: txSession } : undefined
-      );
+    const sessionTokenHash = hashSharedSessionToken(sessionToken);
+    const baseSessionPayload = {
+      sessionTokenHash,
+      accessMethod: 'private_recipient' as const,
+      resourceKey: WORKSPACE_RESOURCE_KEY,
+      recipientId: recipient._id,
+      email: recipient.email,
+      pinVersion: recipient.pinVersion || 1,
+      sessionGeneration: claimedGen,
+      ipAddress: maskIpAddress(clientInfo.ipAddress),
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
+      browser: clientInfo.browser,
+      browserVersion: clientInfo.browserVersion,
+      os: clientInfo.os,
+      osVersion: clientInfo.osVersion,
+      device: clientInfo.device,
+      isRemembered: isRemember,
+      firstLoginAt: now,
+      expiresAt: sessionExpiresAt,
+      lastActiveAt: now,
+    };
 
-      if (oldCookieToken) {
-        await SharedSession.updateOne(
-          { sessionTokenHash: hashSharedSessionToken(oldCookieToken), status: 'active' },
+    const { createdSession, replacedCount, supersededByNewer } = await withOptionalTransaction(
+      async (txSession) => {
+        const olderFilter = {
+          recipientId: recipient._id,
+          accessMethod: 'private_recipient',
+          status: 'active',
+          $or: [{ sessionGeneration: { $lt: claimedGen } }, { sessionGeneration: null }],
+        };
+
+        const replaceRes = await SharedSession.updateMany(
+          olderFilter,
           {
             $set: {
               status: 'revoked',
@@ -419,78 +447,206 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
           },
           txSession ? { session: txSession } : undefined
         );
-      }
 
-      const [sessionDoc] = await SharedSession.create(
-        [
-          {
-            sessionTokenHash: hashSharedSessionToken(sessionToken),
+        if (oldCookieToken) {
+          await SharedSession.updateOne(
+            {
+              sessionTokenHash: hashSharedSessionToken(oldCookieToken),
+              status: 'active',
+              $or: [{ sessionGeneration: { $lt: claimedGen } }, { sessionGeneration: null }],
+            },
+            {
+              $set: {
+                status: 'revoked',
+                revokedAt: now,
+                loggedOutAt: now,
+                revokedReason: SESSION_REPLACED_REASON,
+              },
+            },
+            txSession ? { session: txSession } : undefined
+          );
+        }
+
+        const latest = await SharedRecipient.findById(recipient._id)
+          .select('sessionGeneration')
+          .session(txSession || null)
+          .lean();
+
+        const isStale = Boolean(latest && (latest.sessionGeneration || 0) > claimedGen);
+        if (isStale) {
+          const [staleDoc] = await SharedSession.create(
+            [
+              {
+                ...baseSessionPayload,
+                status: 'revoked',
+                revokedAt: now,
+                loggedOutAt: now,
+                revokedReason: SESSION_REPLACED_REASON,
+              },
+            ],
+            txSession ? { session: txSession } : undefined
+          );
+          await recordShareAudit({
+            req,
+            eventType: 'session_replaced',
+            actorType: 'recipient',
             accessMethod: 'private_recipient',
-            resourceKey: WORKSPACE_RESOURCE_KEY,
+            outcome: 'success',
             recipientId: recipient._id,
-            email: recipient.email,
-            pinVersion: recipient.pinVersion || 1,
-            ipAddress: maskIpAddress(clientInfo.ipAddress),
-            userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
-            browser: clientInfo.browser,
-            os: clientInfo.os,
-            device: clientInfo.device,
-            isRemembered: isRemember,
-            status: 'active',
-            expiresAt: sessionExpiresAt,
-            lastActiveAt: now,
-            cleanupAt: new Date(sessionExpiresAt.getTime() + SESSION_CLEANUP_GRACE_MS),
-          },
-        ],
-        txSession ? { session: txSession } : undefined
-      );
+            recipientEmail: recipient.email,
+            recipientName: recipient.name,
+            sessionId: staleDoc._id,
+            details: 'Login superseded by a newer simultaneous authentication',
+            reason: SESSION_REPLACED_REASON,
+            idempotencyKey: `login:${staleDoc._id}:session_replaced`,
+            strict: true,
+            session: txSession,
+          });
+          await recordShareAudit({
+            req,
+            eventType: 'pin_verified',
+            actorType: 'recipient',
+            accessMethod: 'private_recipient',
+            outcome: 'success',
+            recipientId: recipient._id,
+            recipientEmail: recipient.email,
+            recipientName: recipient.name,
+            sessionId: staleDoc._id,
+            details: `Successful Access PIN authentication (superseded by newer login)`,
+            idempotencyKey: `login:${staleDoc._id}:pin_verified`,
+            strict: true,
+            session: txSession,
+          });
+          return {
+            createdSession: staleDoc,
+            replacedCount: replaceRes.modifiedCount || 0,
+            supersededByNewer: true,
+          };
+        }
 
-      return { createdSession: sessionDoc, replacedCount: replaceRes.modifiedCount || 0 };
-    });
+        let sessionDoc;
+        let wasSuperseded = false;
+        try {
+          const [doc] = await SharedSession.create(
+            [{ ...baseSessionPayload, status: 'active' }],
+            txSession ? { session: txSession } : undefined
+          );
+          sessionDoc = doc;
+        } catch (err: unknown) {
+          const e = err as { code?: number };
+          if (e?.code !== 11000) throw err;
+
+          const check = await SharedRecipient.findById(recipient._id)
+            .select('sessionGeneration')
+            .session(txSession || null)
+            .lean();
+          if (check && (check.sessionGeneration || 0) > claimedGen) {
+            const [staleDoc] = await SharedSession.create(
+              [
+                {
+                  ...baseSessionPayload,
+                  status: 'revoked',
+                  revokedAt: now,
+                  loggedOutAt: now,
+                  revokedReason: SESSION_REPLACED_REASON,
+                },
+              ],
+              txSession ? { session: txSession } : undefined
+            );
+            sessionDoc = staleDoc;
+            wasSuperseded = true;
+          } else {
+            await SharedSession.updateMany(
+              {
+                recipientId: recipient._id,
+                accessMethod: 'private_recipient',
+                status: 'active',
+                sessionGeneration: { $ne: claimedGen },
+              },
+              {
+                $set: {
+                  status: 'revoked',
+                  revokedAt: now,
+                  loggedOutAt: now,
+                  revokedReason: SESSION_REPLACED_REASON,
+                },
+              },
+              txSession ? { session: txSession } : undefined
+            );
+            const [retriedDoc] = await SharedSession.create(
+              [{ ...baseSessionPayload, status: 'active' }],
+              txSession ? { session: txSession } : undefined
+            );
+            sessionDoc = retriedDoc;
+          }
+        }
+
+        if (replaceRes.modifiedCount > 0 || wasSuperseded) {
+          await recordShareAudit({
+            req,
+            eventType: 'session_replaced',
+            actorType: 'recipient',
+            accessMethod: 'private_recipient',
+            outcome: 'success',
+            recipientId: recipient._id,
+            recipientEmail: recipient.email,
+            recipientName: recipient.name,
+            sessionId: sessionDoc._id,
+            details: wasSuperseded
+              ? 'Login superseded by a newer simultaneous authentication'
+              : `Previous active session (${replaceRes.modifiedCount}) replaced by new authentication`,
+            reason: SESSION_REPLACED_REASON,
+            idempotencyKey: `login:${sessionDoc._id}:session_replaced`,
+            strict: true,
+            session: txSession,
+          });
+        }
+
+        await recordShareAudit({
+          req,
+          eventType: 'pin_verified',
+          actorType: 'recipient',
+          accessMethod: 'private_recipient',
+          outcome: 'success',
+          recipientId: recipient._id,
+          recipientEmail: recipient.email,
+          recipientName: recipient.name,
+          sessionId: sessionDoc._id,
+          details: `Successful Access PIN authentication (Remember device: ${isRemember ? 'Yes' : 'No'})`,
+          idempotencyKey: `login:${sessionDoc._id}:pin_verified`,
+          strict: true,
+          session: txSession,
+        });
+
+        await recordShareAudit({
+          req,
+          eventType: 'session_created',
+          actorType: 'recipient',
+          accessMethod: 'private_recipient',
+          outcome: 'success',
+          recipientId: recipient._id,
+          recipientEmail: recipient.email,
+          recipientName: recipient.name,
+          sessionId: sessionDoc._id,
+          details: 'Recipient shared session created',
+          idempotencyKey: `login:${sessionDoc._id}:session_created`,
+          strict: true,
+          session: txSession,
+        });
+
+        return {
+          createdSession: sessionDoc,
+          replacedCount: replaceRes.modifiedCount || 0,
+          supersededByNewer: wasSuperseded,
+        };
+      }
+    );
+
+    void replacedCount;
+    void supersededByNewer;
 
     const cookieMaxAge = Math.max(1000, sessionExpiresAt.getTime() - now.getTime());
     res.cookie(RECIPIENT_SESSION_COOKIE, sessionToken, getSessionCookieOptions(cookieMaxAge));
-
-    if (replacedCount > 0) {
-      await recordShareAudit({
-        req,
-        eventType: 'session_replaced',
-        actorType: 'recipient',
-        accessMethod: 'private_recipient',
-        outcome: 'success',
-        recipientId: recipient._id,
-        recipientEmail: recipient.email,
-        recipientName: recipient.name,
-        sessionId: createdSession._id,
-        details: `Previous active session (${replacedCount}) replaced by new authentication`,
-      });
-    }
-
-    await recordShareAudit({
-      req,
-      eventType: 'pin_verified',
-      actorType: 'recipient',
-      accessMethod: 'private_recipient',
-      outcome: 'success',
-      recipientId: recipient._id,
-      recipientEmail: recipient.email,
-      recipientName: recipient.name,
-      sessionId: createdSession._id,
-      details: `Successful Access PIN authentication (Remember device: ${isRemember ? 'Yes' : 'No'})`,
-    });
-
-    await recordShareAudit({
-      req,
-      eventType: 'session_created',
-      actorType: 'recipient',
-      accessMethod: 'private_recipient',
-      outcome: 'success',
-      recipientId: recipient._id,
-      recipientEmail: recipient.email,
-      recipientName: recipient.name,
-      sessionId: createdSession._id,
-      details: 'Recipient shared session created',
-    });
 
     res.json({
       valid: true,

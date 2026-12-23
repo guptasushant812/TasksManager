@@ -170,7 +170,17 @@ test('models enforce hidden credential fields, no pinEncrypted, and unique/TTL i
   assert.equal(SharedSession.schema.path('sessionTokenHash').options.select, false);
 
   const sessionIndexes = SharedSession.schema.indexes();
-  assert.ok(sessionIndexes.some(([fields, opts]) => fields.cleanupAt === 1 && opts.expireAfterSeconds === 0));
+  assert.ok(!sessionIndexes.some(([fields, opts]) => fields.cleanupAt === 1 && opts.expireAfterSeconds === 0));
+  assert.ok(
+    sessionIndexes.some(
+      ([fields, opts]) =>
+        fields.recipientId === 1 &&
+        fields.accessMethod === 1 &&
+        opts.unique === true &&
+        opts.partialFilterExpression?.accessMethod === 'private_recipient' &&
+        opts.partialFilterExpression?.status === 'active'
+    )
+  );
 
   const rateIndexes = RateLimitRecord.schema.indexes();
   assert.ok(rateIndexes.some(([fields, opts]) => fields.key === 1 && opts.unique === true));

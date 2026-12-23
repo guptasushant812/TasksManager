@@ -11,8 +11,13 @@ import { escapeRegex } from '../utils/buildQuery';
 import {
   WORKSPACE_RESOURCE_KEY,
   buildOwnerPublicLinkPayload,
+  cancelAuditIntent,
+  commitAuditIntent,
   ensurePublicShareLink,
   getConfiguredAppOrigin,
+  markAuditMutationCompleted,
+  prepareAuditIntent,
+  reconcileAuditOutbox,
   recordShareAudit,
   resetRateLimit,
   revokePublicLinkSessions,
@@ -23,6 +28,7 @@ import { sendRecipientAccessPinEmail } from '../services/emailService';
 import {
   calculateAccessWindow,
   calculateExtendedExpiration,
+  getEffectiveRecipientStatus,
   RecipientAccessType,
 } from '../utils/shareDates';
 import {
@@ -988,7 +994,11 @@ export async function revokeRecipientAccess(req: Request, res: Response, next: N
         recipientEmail: existing.email,
         recipientName: existing.name,
         details: `${reason} (${revokedCount} active session(s) revoked)`,
+        reason,
+        previousState: { status: 'active' },
+        newState: { status: 'revoked' },
         metadata: { revokedSessionCount: revokedCount },
+        strict: true,
         session: txSession,
       });
 
@@ -1191,11 +1201,20 @@ export async function getRecipientHistory(req: Request, res: Response, next: Nex
 export async function listActiveSessions(req: Request, res: Response, next: NextFunction) {
   try {
     const now = new Date();
+    const statusParam = typeof req.query.status === 'string' ? req.query.status.trim() : 'active';
     const filter: Record<string, unknown> = {
       resourceKey: WORKSPACE_RESOURCE_KEY,
-      status: 'active',
-      expiresAt: { $gt: now },
     };
+
+    if (statusParam === 'active') {
+      filter.status = 'active';
+      filter.expiresAt = { $gt: now };
+    } else if (statusParam === 'ended') {
+      filter.$or = [
+        { status: { $in: ['logged_out', 'revoked', 'expired'] } },
+        { status: 'active', expiresAt: { $lte: now } },
+      ];
+    }
 
     const accessMethod = req.query.accessMethod;
     if (accessMethod === 'public_link' || accessMethod === 'private_recipient') {
@@ -1216,6 +1235,128 @@ export async function listActiveSessions(req: Request, res: Response, next: Next
       .limit(100);
 
     res.json({ sessions: sessions.map((s) => s.toObject({ virtuals: true })) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function revokeAllSharedSessions(req: Request, res: Response, next: NextFunction) {
+  try {
+    const now = new Date();
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 200)
+        : 'All shared sessions signed out by owner';
+
+    let intentKey: string | null = null;
+    const result = await withOptionalTransaction(async (txSession) => {
+      const activeSessionsSnapshot = await SharedSession.find({
+        resourceKey: WORKSPACE_RESOURCE_KEY,
+        status: 'active',
+      })
+        .select('_id')
+        .lean();
+      const targetSessionIds = activeSessionsSnapshot.map((s) => String(s._id));
+      const activeBefore = targetSessionIds.length;
+
+      if (!txSession) {
+        intentKey = await prepareAuditIntent({
+          req,
+          eventType: 'session_revoked',
+          actorType: 'owner',
+          outcome: 'success',
+          details: 'Bulk session revocation prepared',
+          reason,
+          metadata: {
+            recoveryKind: 'bulk_session_revoke',
+            targetSessionIds,
+            targetCount: activeBefore,
+          },
+        });
+      }
+
+      try {
+        const updateRes = await SharedSession.updateMany(
+          {
+            resourceKey: WORKSPACE_RESOURCE_KEY,
+            status: 'active',
+          },
+          {
+            $set: {
+              status: 'revoked',
+              revokedAt: now,
+              loggedOutAt: now,
+              revokedReason: reason,
+              ...(intentKey ? { revocationBatchId: intentKey } : {}),
+            },
+          },
+          txSession ? { session: txSession } : undefined
+        );
+
+        const revokedCount = updateRes.modifiedCount || 0;
+        if (txSession) {
+          await recordShareAudit({
+            req,
+            eventType: 'session_revoked',
+            actorType: 'owner',
+            outcome: 'success',
+            details: `Signed out ${revokedCount} active shared session(s)`,
+            reason,
+            previousState: { activeSessionCount: revokedCount },
+            newState: { activeSessionCount: 0 },
+            metadata: { revokedCount },
+            strict: true,
+            session: txSession,
+          });
+        } else if (intentKey) {
+          await markAuditMutationCompleted(intentKey, {
+            outcome: 'success',
+            details: `Signed out ${revokedCount} active shared session(s)`,
+            previousState: { activeSessionCount: revokedCount },
+            newState: { activeSessionCount: 0 },
+            metadata: { revokedCount },
+          });
+          await commitAuditIntent(intentKey);
+        }
+
+        return revokedCount;
+      } catch (err) {
+        if (!txSession && intentKey) {
+          const activeAfter = await SharedSession.countDocuments({
+            resourceKey: WORKSPACE_RESOURCE_KEY,
+            status: 'active',
+          }).catch(() => activeBefore);
+          const partialRevoked = Math.max(0, activeBefore - activeAfter);
+
+          if (partialRevoked > 0) {
+            await markAuditMutationCompleted(intentKey, {
+              outcome: 'failure',
+              details: `Partial bulk session revocation: signed out ${partialRevoked} session(s) before failure`,
+              reason: err instanceof Error ? err.message : 'Bulk revocation failed partway',
+              previousState: { activeSessionCount: activeBefore },
+              newState: { activeSessionCount: activeAfter },
+              metadata: {
+                partial: true,
+                revokedCount: partialRevoked,
+                remainingActiveCount: activeAfter,
+              },
+            });
+            await commitAuditIntent(intentKey);
+          } else {
+            await cancelAuditIntent(intentKey);
+          }
+        }
+        throw err;
+      }
+    });
+
+    res.json({
+      revokedCount: result,
+      message:
+        result > 0
+          ? `Signed out ${result} active session(s)`
+          : 'No active sessions found to sign out',
+    });
   } catch (err) {
     next(err);
   }
@@ -1348,6 +1489,8 @@ const AUDIT_CATEGORIES: Record<string, string[]> = {
 
 export async function getAuditLogs(req: Request, res: Response, next: NextFunction) {
   try {
+    await reconcileAuditOutbox().catch(() => {});
+
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
     const skip = (page - 1) * limit;
@@ -1403,7 +1546,49 @@ export async function getAuditLogs(req: Request, res: Response, next: NextFuncti
       filter.recipientId = new mongoose.Types.ObjectId(recipientId);
     }
 
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : '';
+    if (sessionId) {
+      if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+        res.status(400).json({ error: 'Invalid sessionId filter.' });
+        return;
+      }
+      filter.sessionId = new mongoose.Types.ObjectId(sessionId);
+    }
+
+    const startDate = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+    const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+    if (startDate || endDate) {
+      const tsRange: Record<string, Date> = {};
+      if (startDate) {
+        const parsedStart = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+          ? new Date(`${startDate}T00:00:00.000+05:30`)
+          : new Date(startDate);
+        if (isNaN(parsedStart.getTime())) {
+          res.status(400).json({ error: 'Invalid startDate filter.' });
+          return;
+        }
+        tsRange.$gte = parsedStart;
+      }
+      if (endDate) {
+        const parsedEnd = /^\d{4}-\d{2}-\d{2}$/.test(endDate)
+          ? new Date(`${endDate}T23:59:59.999+05:30`)
+          : new Date(endDate);
+        if (isNaN(parsedEnd.getTime())) {
+          res.status(400).json({ error: 'Invalid endDate filter.' });
+          return;
+        }
+        tsRange.$lte = parsedEnd;
+      }
+      filter.timestamp = tsRange;
+    }
+
+    const rawSearch =
+      typeof req.query.search === 'string'
+        ? req.query.search
+        : typeof req.query.q === 'string'
+        ? req.query.q
+        : '';
+    const search = rawSearch.trim();
     if (search) {
       const regex = new RegExp(escapeRegex(search.slice(0, 100)), 'i');
       filter.$or = [
@@ -1453,6 +1638,14 @@ export async function hideRecipient(req: Request, res: Response, next: NextFunct
       return;
     }
 
+    const effectiveStatus = getEffectiveRecipientStatus(recipient, new Date());
+    if (effectiveStatus !== 'revoked' && effectiveStatus !== 'expired') {
+      res.status(400).json({
+        error: 'Active or scheduled recipients must be revoked before hiding.',
+      });
+      return;
+    }
+
     recipient.isHiddenFromView = true;
     recipient.hiddenAt = new Date();
     await recipient.save();
@@ -1467,6 +1660,9 @@ export async function hideRecipient(req: Request, res: Response, next: NextFunct
       recipientEmail: recipient.email,
       recipientName: recipient.name,
       details: 'Recipient hidden from active view (history preserved)',
+      previousState: { isHiddenFromView: false, status: effectiveStatus },
+      newState: { isHiddenFromView: true, status: effectiveStatus },
+      strict: true,
     });
 
     res.json({ message: 'Recipient hidden from active view' });
@@ -1845,8 +2041,19 @@ export async function hideTemporaryLink(req: Request, res: Response, next: NextF
       return;
     }
 
+    const now = new Date();
+    const isExpired =
+      link.status === 'expired' || new Date(link.expiresAt).getTime() <= now.getTime();
+    const isRevoked = Boolean(link.revokedAt) || link.status === 'revoked';
+    if (!isExpired && !isRevoked) {
+      res.status(400).json({
+        error: 'Active or scheduled temporary links must be revoked before hiding.',
+      });
+      return;
+    }
+
     link.isHiddenFromView = true;
-    link.hiddenAt = new Date();
+    link.hiddenAt = now;
     await link.save();
 
     await recordShareAudit({
@@ -1857,6 +2064,9 @@ export async function hideTemporaryLink(req: Request, res: Response, next: NextF
       outcome: 'success',
       temporaryLinkId: link._id,
       details: 'Temporary link hidden from active view (history preserved)',
+      previousState: { isHiddenFromView: false },
+      newState: { isHiddenFromView: true },
+      strict: true,
     });
 
     res.json({ message: 'Temporary link hidden from active view' });
@@ -1867,16 +2077,12 @@ export async function hideTemporaryLink(req: Request, res: Response, next: NextF
 
 export async function clearShareHistory(req: Request, res: Response, next: NextFunction) {
   try {
-    const { scope = 'all', targetId, terminateSharedSessions = false } = req.body || {};
+    const { scope = 'all', targetId } = req.body || {};
     const now = new Date();
 
     const auditFilter: Record<string, unknown> = {
       resourceKey: WORKSPACE_RESOURCE_KEY,
       isHidden: { $ne: true },
-    };
-    const sessionFilter: Record<string, unknown> = {
-      resourceKey: WORKSPACE_RESOURCE_KEY,
-      status: 'active',
     };
 
     if (scope === 'recipient') {
@@ -1884,35 +2090,18 @@ export async function clearShareHistory(req: Request, res: Response, next: NextF
         res.status(400).json({ error: 'Valid recipient targetId is required.' });
         return;
       }
-      const oid = new mongoose.Types.ObjectId(String(targetId));
-      auditFilter.recipientId = oid;
-      sessionFilter.recipientId = oid;
+      auditFilter.recipientId = new mongoose.Types.ObjectId(String(targetId));
     } else if (scope === 'temporary_link') {
       if (!targetId || !mongoose.Types.ObjectId.isValid(String(targetId))) {
         res.status(400).json({ error: 'Valid temporary_link targetId is required.' });
         return;
       }
-      const oid = new mongoose.Types.ObjectId(String(targetId));
-      auditFilter.temporaryLinkId = oid;
-      sessionFilter.temporaryLinkId = oid;
+      auditFilter.temporaryLinkId = new mongoose.Types.ObjectId(String(targetId));
     }
 
     const auditResult = await SharedAccessAudit.updateMany(auditFilter, {
       $set: { isHidden: true, hiddenAt: now },
     });
-
-    let terminatedSessionCount = 0;
-    if (terminateSharedSessions) {
-      const sessionResult = await SharedSession.updateMany(sessionFilter, {
-        $set: {
-          status: 'revoked',
-          revokedAt: now,
-          loggedOutAt: now,
-          revokedReason: 'Shared history cleared by owner',
-        },
-      });
-      terminatedSessionCount = sessionResult.modifiedCount;
-    }
 
     await recordShareAudit({
       req,
@@ -1926,14 +2115,15 @@ export async function clearShareHistory(req: Request, res: Response, next: NextF
       metadata: {
         scope,
         hiddenCount: auditResult.modifiedCount,
-        terminatedSessionCount,
+        terminatedSessionCount: 0,
       },
+      strict: true,
     });
 
     res.json({
       message: 'Activity history cleared from view',
       hiddenCount: auditResult.modifiedCount,
-      terminatedSessionCount,
+      terminatedSessionCount: 0,
     });
   } catch (err) {
     next(err);

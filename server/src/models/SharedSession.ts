@@ -14,13 +14,18 @@ export interface ISharedSession extends Document {
   recipientId: mongoose.Types.ObjectId | null;
   email: string | null;
   pinVersion: number | null;
+  sessionGeneration: number | null;
   ipAddress: string;
   userAgent: string;
   browser: string;
+  browserVersion: string | null;
   os: string;
+  osVersion: string | null;
   device: string;
   isRemembered: boolean;
   status: SharedSessionStatus;
+  firstLoginAt: Date;
+  firstLoginAtIST?: string | null;
   expiresAt: Date;
   expiresAtIST?: string | null;
   lastActiveAt: Date;
@@ -30,7 +35,8 @@ export interface ISharedSession extends Document {
   revokedReason: string | null;
   loggedOutAt: Date | null;
   loggedOutAtIST?: string | null;
-  cleanupAt: Date | null;
+  revocationBatchId?: string | null;
+  cleanupAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   createdAtIST?: string | null;
@@ -52,10 +58,13 @@ const SharedSessionSchema = new Schema<ISharedSession>(
     recipientId: { type: Schema.Types.ObjectId, ref: 'SharedRecipient', default: null },
     email: { type: String, default: null },
     pinVersion: { type: Number, default: null },
+    sessionGeneration: { type: Number, default: null },
     ipAddress: { type: String, default: '127.0.0.1' },
     userAgent: { type: String, default: '' },
     browser: { type: String, default: 'Unknown Browser' },
+    browserVersion: { type: String, default: null },
     os: { type: String, default: 'Unknown OS' },
+    osVersion: { type: String, default: null },
     device: { type: String, default: 'Desktop' },
     isRemembered: { type: Boolean, default: false },
     status: {
@@ -63,12 +72,13 @@ const SharedSessionSchema = new Schema<ISharedSession>(
       enum: ['active', 'logged_out', 'revoked', 'expired'],
       default: 'active',
     },
+    firstLoginAt: { type: Date, default: Date.now },
     expiresAt: { type: Date, required: true },
     lastActiveAt: { type: Date, default: Date.now },
     revokedAt: { type: Date, default: null },
     revokedReason: { type: String, default: null },
     loggedOutAt: { type: Date, default: null },
-    // TTL cleanup runs 30 days after expiry for garbage collection only; auth checks expiresAt and status directly.
+    revocationBatchId: { type: String, default: null },
     cleanupAt: { type: Date, default: null },
   },
   { timestamps: true }
@@ -77,12 +87,28 @@ const SharedSessionSchema = new Schema<ISharedSession>(
 SharedSessionSchema.index({ sessionTokenHash: 1 }, { unique: true });
 SharedSessionSchema.index({ recipientId: 1, status: 1, createdAt: -1 });
 SharedSessionSchema.index({ recipientId: 1, accessMethod: 1, status: 1 });
+SharedSessionSchema.index(
+  { recipientId: 1, accessMethod: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      accessMethod: 'private_recipient',
+      status: 'active',
+    },
+  }
+);
 SharedSessionSchema.index({ publicLinkId: 1, tokenVersion: 1, status: 1 });
 SharedSessionSchema.index({ temporaryLinkId: 1, status: 1 });
 SharedSessionSchema.index({ status: 1, expiresAt: 1 });
-SharedSessionSchema.index({ cleanupAt: 1 }, { expireAfterSeconds: 0 });
+SharedSessionSchema.index({ revocationBatchId: 1 }, { sparse: true });
 
-applyISTTimestamps(SharedSessionSchema, ['expiresAt', 'lastActiveAt', 'revokedAt', 'loggedOutAt']);
+applyISTTimestamps(SharedSessionSchema, [
+  'firstLoginAt',
+  'expiresAt',
+  'lastActiveAt',
+  'revokedAt',
+  'loggedOutAt',
+]);
 
 const SharedSession: Model<ISharedSession> =
   mongoose.models.SharedSession || mongoose.model<ISharedSession>('SharedSession', SharedSessionSchema);

@@ -16,6 +16,7 @@ export interface ISharedRecipient extends Document {
   pinLength: number;
   pinCreatedAt: Date;
   pinCreatedAtIST?: string | null;
+  sessionGeneration: number;
   status: 'active' | 'revoked' | 'expired';
   accessType: 'lifetime' | 'duration' | 'custom_date';
   durationUnit: 'days' | 'weeks' | 'months' | 'years' | 'custom';
@@ -66,6 +67,7 @@ const SharedRecipientSchema = new Schema<ISharedRecipient>(
     pinVersion: { type: Number, default: 1, min: 1 },
     pinLength: { type: Number, default: 4, min: 4, max: 8 },
     pinCreatedAt: { type: Date, default: Date.now },
+    sessionGeneration: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['active', 'revoked', 'expired'], default: 'active' },
     accessType: { type: String, enum: ['lifetime', 'duration', 'custom_date'], default: 'duration' },
     durationUnit: { type: String, enum: ['days', 'weeks', 'months', 'years', 'custom'], default: 'days' },

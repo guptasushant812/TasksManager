@@ -3,6 +3,7 @@ import PublicShareLink, { IPublicShareLink } from '../models/PublicShareLink';
 import TemporaryShareLink, { ITemporaryShareLink } from '../models/TemporaryShareLink';
 import SharedRecipient from '../models/SharedRecipient';
 import SharedSession from '../models/SharedSession';
+import SharedAccessAudit from '../models/SharedAccessAudit';
 import { parseCookies } from '../middleware/sessionValidator';
 import { parseClientInfo } from '../utils/deviceParser';
 import {
@@ -267,13 +268,15 @@ async function ensurePublicVisitorSession(
     ipAddress: maskIpAddress(clientInfo.ipAddress),
     userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
     browser: clientInfo.browser,
+    browserVersion: clientInfo.browserVersion,
     os: clientInfo.os,
+    osVersion: clientInfo.osVersion,
     device: clientInfo.device,
     isRemembered: false,
     status: 'active',
+    firstLoginAt: now,
     expiresAt: sessionExpiresAt,
     lastActiveAt: now,
-    cleanupAt: new Date(sessionExpiresAt.getTime() + SESSION_CLEANUP_GRACE_MS),
   });
 
   if (temporaryLink) {
@@ -532,6 +535,27 @@ export async function getPublicLinkTasks(req: Request, res: Response, next: Next
     if (now.getTime() - new Date(resolved.session.lastActiveAt).getTime() > 60_000) {
       resolved.session.lastActiveAt = now;
       await resolved.session.save().catch(() => {});
+    }
+
+    const recentVisit = await SharedAccessAudit.findOne({
+      sessionId: resolved.session._id,
+      eventType: { $in: ['public_link_visited', 'temporary_link_visited'] },
+      timestamp: { $gte: new Date(now.getTime() - 5 * 60 * 1000) },
+    }).lean();
+
+    if (!recentVisit) {
+      await recordShareAudit({
+        req,
+        eventType: resolved.temporaryLink ? 'temporary_link_visited' : 'public_link_visited',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'success',
+        temporaryLinkId: resolved.temporaryLink ? resolved.temporaryLink._id : null,
+        sessionId: resolved.session._id,
+        details: resolved.temporaryLink
+          ? 'Returning visit to temporary public link'
+          : `Returning visit to public link (${resolved.publicLink.mode})`,
+      });
     }
 
     const payload = await fetchWorkspaceStatusTasks(now);

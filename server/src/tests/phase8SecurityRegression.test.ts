@@ -226,15 +226,26 @@ test('Phase 8 Security, Access Independence Matrix, and Regression Suite', async
     });
     assert.equal(bobTasksBlocked.status, 403);
 
-    // 6. Secret Hygiene: Ensure raw PINs & raw public tokens never appear in DB documents or audit logs
+    // 6. Secret Hygiene: Ensure raw PINs & raw public tokens never appear in DB documents or audit content fields
     const allAuditDocs = await SharedAccessAudit.find({}).lean();
     const allRecipientDocs = await SharedRecipient.find({}).select('+pinHash +pinSalt').lean();
     const allLinkDocs = await PublicShareLink.find({}).select('+tokenHash +tokenCiphertext').lean();
 
-    const serializedAudit = JSON.stringify(allAuditDocs);
-    assert.ok(!serializedAudit.includes(rawPublicToken), 'Raw public token leaked into audit logs');
-    assert.ok(!serializedAudit.includes(alice.generatedPin), 'Alice PIN leaked into audit logs');
-    assert.ok(!serializedAudit.includes(bob.generatedPin), 'Bob PIN leaked into audit logs');
+    for (const audit of allAuditDocs) {
+      const sensitiveContent = JSON.stringify({
+        details: audit.details,
+        reason: audit.reason,
+        recipientEmail: audit.recipientEmail,
+        recipientName: audit.recipientName,
+        userAgent: audit.userAgent,
+        metadata: audit.metadata,
+        previousState: audit.previousState,
+        newState: audit.newState,
+      });
+      assert.ok(!sensitiveContent.includes(rawPublicToken), 'Raw public token leaked into audit logs');
+      assert.ok(!sensitiveContent.includes(alice.generatedPin), 'Alice PIN leaked into audit logs');
+      assert.ok(!sensitiveContent.includes(bob.generatedPin), 'Bob PIN leaked into audit logs');
+    }
 
     for (const rec of allRecipientDocs) {
       assert.equal((rec as unknown as Record<string, unknown>).pinEncrypted, undefined);

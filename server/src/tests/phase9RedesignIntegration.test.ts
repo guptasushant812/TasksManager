@@ -217,8 +217,22 @@ test('Phase 9 Redesign: Multi-record Temporary Links, Custom PIN, Returning Reus
     );
     assert.ok(kiranCookie);
 
-    // Hide Kiran, then re-add same email -> reuses same _id and preserves history
-    await fetch(`${baseUrl}/api/sharing/recipients/${kiran._id}/hide`, { method: 'POST' });
+    // Hiding an active recipient is rejected (revoke-before-hide); revoke first, then hide
+    const activeHideRes = await fetch(`${baseUrl}/api/sharing/recipients/${kiran._id}/hide`, {
+      method: 'POST',
+    });
+    assert.equal(activeHideRes.status, 400);
+
+    await fetch(`${baseUrl}/api/sharing/recipients/${kiran._id}/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Revoke before hide' }),
+    });
+    const hideKiranRes = await fetch(`${baseUrl}/api/sharing/recipients/${kiran._id}/hide`, {
+      method: 'POST',
+    });
+    assert.equal(hideKiranRes.status, 200);
+
     const reAddRes = await fetch(`${baseUrl}/api/sharing/recipients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -247,7 +261,7 @@ test('Phase 9 Redesign: Multi-record Temporary Links, Custom PIN, Returning Reus
       'tasksmanager_shared_session'
     );
 
-    // 6. Clear History soft-hides audits, terminates shared sessions if requested, preserves DB records & permission
+    // 6. Clear History soft-hides audits, NEVER terminates shared sessions, preserves DB records & permission
     const clearRes = await fetch(`${baseUrl}/api/sharing/history/clear`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -263,13 +277,13 @@ test('Phase 9 Redesign: Multi-record Temporary Links, Custom PIN, Returning Reus
       terminatedSessionCount: number;
     };
     assert.ok(clearBody.hiddenCount >= 3);
-    assert.ok(clearBody.terminatedSessionCount >= 1);
+    assert.equal(clearBody.terminatedSessionCount, 0);
 
-    // Terminated session cannot access tasks, but Kiran's underlying permission is still active
+    // Active session remains valid after Clear History
     const sessionAfterClear = await fetch(`${baseUrl}/api/public/recipient/tasks`, {
       headers: { Cookie: kiranCookie2 },
     });
-    assert.equal(sessionAfterClear.status, 403);
+    assert.equal(sessionAfterClear.status, 200);
 
     const kiranLogin3 = await fetch(`${baseUrl}/api/public/recipient/verify-pin`, {
       method: 'POST',

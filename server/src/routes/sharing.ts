@@ -23,6 +23,7 @@ import {
   hideTemporaryLink,
   clearShareHistory,
   listActiveSessions,
+  revokeAllSharedSessions,
   revokeAllRecipientSessions,
   revokeSharedSession,
   getAuditLogs,
@@ -61,6 +62,7 @@ router.post('/history/clear', clearShareHistory);
 router.get('/recipients/:id/history', getRecipientHistory);
 router.post('/recipients/:id/revoke-sessions', revokeAllRecipientSessions);
 router.get('/sessions', listActiveSessions);
+router.post('/sessions/revoke-all', revokeAllSharedSessions);
 router.post('/sessions/:sessionId/revoke', revokeSharedSession);
 router.get('/audit-logs', getAuditLogs);
 
