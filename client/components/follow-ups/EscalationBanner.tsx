@@ -1,8 +1,22 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useEscalation } from '@/hooks/useEscalation';
-import { CheckCircle2, AlertTriangle, Send, Settings2, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  AlertTriangle,
+  Send,
+  Settings2,
+  X,
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+  Clock,
+  MailCheck,
+  MailWarning,
+} from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
+import { apiFetch } from '@/lib/api';
+import { TaskEscalationHistoryResponse } from '@/types/escalation';
 import EscalationConfigModal from './EscalationConfigModal';
 
 interface EscalationBannerProps {
@@ -25,71 +39,64 @@ export default function EscalationBanner({
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [escalating, setEscalating] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [pendingRetry, setPendingRetry] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyData, setHistoryData] = useState<TaskEscalationHistoryResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
-  const prevCountRef = useRef<number | null>(null);
-  const isInitialCheckDoneRef = useRef(false);
+  const fetchHistory = useCallback(async () => {
+    if (!taskId) return;
+    setHistoryLoading(true);
+    try {
+      const data = await apiFetch<TaskEscalationHistoryResponse>(
+        `/api/escalations/tasks/${taskId}/history`,
+        { silent: true }
+      );
+      setHistoryData(data);
+    } catch {
+      // Non-blocking: banner still renders threshold state from settings
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [taskId]);
 
   useEffect(() => {
-    if (loading || followUpsLoading || !settings?.enabled || !taskId) {
-      return;
+    if (!loading && !followUpsLoading && settings?.enabled && taskId) {
+      void fetchHistory();
     }
-
-    const storageKey = `escalation_prompted_${taskId}`;
-    const alreadyPrompted = typeof window !== 'undefined' && localStorage.getItem(storageKey) === 'true';
-
-    // On initial load of existing history, mark pre-existing threshold tasks as seen so modal doesn't pop up.
-    if (!isInitialCheckDoneRef.current) {
-      isInitialCheckDoneRef.current = true;
-      prevCountRef.current = activeFollowUpCount;
-
-      if (activeFollowUpCount >= settings.threshold && !alreadyPrompted) {
-        try {
-          localStorage.setItem(storageKey, 'true');
-        } catch {
-          // Ignore storage quota or access limitations
-        }
-      }
-      return;
-    }
-
-    const previousCount = prevCountRef.current ?? activeFollowUpCount;
-    prevCountRef.current = activeFollowUpCount;
-
-    // Show only the first time threshold is actively reached.
-    if (
-      !alreadyPrompted &&
-      taskStatus !== 'Completed' &&
-      previousCount < settings.threshold &&
-      activeFollowUpCount >= settings.threshold
-    ) {
-      setShowConfirmModal(true);
-      try {
-        localStorage.setItem(storageKey, 'true');
-      } catch {
-        // Ignore storage quota or access limitations
-      }
-    }
-  }, [activeFollowUpCount, loading, followUpsLoading, settings, taskId, taskStatus]);
+  }, [loading, followUpsLoading, settings?.enabled, taskId, activeFollowUpCount, taskStatus, fetchHistory]);
 
   if (loading || !settings || !settings.enabled) return null;
 
   const threshold = settings.threshold;
-  const isEscalated = activeFollowUpCount >= threshold;
+  const isThresholdReached = activeFollowUpCount >= threshold;
+  const escalationStatus = historyData?.escalationStatus || 'none';
+  const hasHistory = (historyData?.history?.length || 0) > 0;
+  const isCompleted = taskStatus === 'Completed';
+  const isFailed = !isCompleted && escalationStatus === 'failed';
+  const isSent = !isCompleted && escalationStatus === 'escalated';
+  const isResolved = isCompleted && (isThresholdReached || hasHistory);
+
+  const toRecipientCount = settings.toRecipients?.length || 0;
 
   async function handleConfirmEscalate() {
     setShowConfirmModal(false);
     setEscalating(true);
+    setErrorMessage('');
     try {
-      await escalateTask(taskId);
-      setSuccessMessage('Escalation email successfully sent to management.');
+      await escalateTask(taskId, pendingRetry);
+      setSuccessMessage('Escalation email delivered to configured recipients.');
       setTimeout(() => setSuccessMessage(''), 4500);
+      await fetchHistory();
     } catch (err: any) {
-      setErrorMessage(`Couldn't send escalation email: ${err?.message || 'Server error'}`);
-      setTimeout(() => setErrorMessage(''), 5000);
+      setErrorMessage(err?.message || 'Could not deliver escalation email.');
+      setTimeout(() => setErrorMessage(''), 6000);
+      await fetchHistory();
     } finally {
       setEscalating(false);
+      setPendingRetry(false);
     }
   }
 
@@ -101,96 +108,226 @@ export default function EscalationBanner({
     }
   };
 
+  const openConfirm = (retry: boolean) => {
+    setPendingRetry(retry);
+    setShowConfirmModal(true);
+  };
+
+  const toneColor = isResolved
+    ? 'var(--completed)'
+    : isFailed || isThresholdReached
+    ? 'var(--high)'
+    : 'var(--text-secondary)';
+
+  const toneBg = isResolved
+    ? 'rgba(34, 197, 94, 0.06)'
+    : isFailed || isThresholdReached
+    ? 'rgba(239, 68, 68, 0.06)'
+    : 'var(--bg-elevated)';
+
+  const toneBorder = isResolved
+    ? 'rgba(34, 197, 94, 0.25)'
+    : isFailed || isThresholdReached
+    ? 'rgba(239, 68, 68, 0.25)'
+    : 'var(--border-subtle)';
+
   return (
     <div style={{ marginBottom: 16 }}>
-      {isEscalated ? (
+      {isThresholdReached || hasHistory ? (
         <div
           className="animate-slide-up"
           style={{
-            background: taskStatus === 'Completed' ? 'rgba(34, 197, 94, 0.05)' : 'rgba(239, 68, 68, 0.06)',
-            border: `1px solid ${taskStatus === 'Completed' ? 'rgba(34, 197, 94, 0.25)' : 'rgba(239, 68, 68, 0.25)'}`,
-            borderLeft: `4px solid ${taskStatus === 'Completed' ? 'var(--completed)' : 'var(--high)'}`,
+            background: toneBg,
+            border: `1px solid ${toneBorder}`,
+            borderLeft: `4px solid ${toneColor}`,
             borderRadius: 'var(--radius-md)',
-            padding: '12px 16px',
+            padding: '12px 14px',
             display: 'flex',
-            gap: 12,
-            alignItems: 'center',
-            color: taskStatus === 'Completed' ? 'var(--completed)' : 'var(--high)',
+            flexDirection: 'column',
+            gap: 10,
           }}
         >
-          <div
-            style={{
-              background: taskStatus === 'Completed' ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-              padding: 8,
-              borderRadius: '50%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            {taskStatus === 'Completed' ? (
-              <CheckCircle2 style={{ width: 18, height: 18 }} />
-            ) : (
-              <AlertTriangle style={{ width: 18, height: 18 }} />
-            )}
-          </div>
-
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="unselectable" style={{ fontWeight: 700, fontSize: 13, cursor: 'default' }}>
-                Escalation Threshold Reached ({activeFollowUpCount}/{threshold})
-              </span>
-              <button
-                type="button"
-                onClick={handleOpenSettings}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  fontSize: 11,
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  textDecoration: 'underline',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 3,
-                }}
-              >
-                <Settings2 style={{ width: 11, height: 11 }} />
-                Rules
-              </button>
-            </div>
-            <p className="unselectable" style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '2px 0 0', lineHeight: 1.4, cursor: 'default' }}>
-              {taskStatus === 'Completed'
-                ? 'Task is marked completed. Escalation alert resolved.'
-                : 'High communication volume reached. Management notification recommended.'}
-            </p>
-          </div>
-
-          {taskStatus !== 'Completed' && (
-            <button
-              className="btn btn-primary"
-              onClick={() => setShowConfirmModal(true)}
-              disabled={escalating}
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div
               style={{
-                fontSize: 12,
-                padding: '6px 12px',
-                background: 'var(--high)',
-                borderColor: 'var(--high)',
-                color: '#fff',
-                whiteSpace: 'nowrap',
+                background: isResolved ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                color: toneColor,
+                padding: 8,
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 flexShrink: 0,
               }}
             >
-              {escalating ? (
-                'Sending…'
+              {isResolved ? (
+                <CheckCircle2 style={{ width: 18, height: 18 }} />
+              ) : isSent ? (
+                <MailCheck style={{ width: 18, height: 18 }} />
+              ) : isFailed ? (
+                <MailWarning style={{ width: 18, height: 18 }} />
               ) : (
-                <>
-                  <Send style={{ width: 12, height: 12 }} /> Escalate Email
-                </>
+                <AlertTriangle style={{ width: 18, height: 18 }} />
               )}
-            </button>
+            </div>
+
+            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, fontSize: 13, color: toneColor }}>
+                  {isResolved
+                    ? `Escalation Resolved (${activeFollowUpCount}/${threshold} follow-ups)`
+                    : isFailed
+                    ? `Escalation Delivery Failed (${activeFollowUpCount}/${threshold})`
+                    : isSent
+                    ? `Escalated to Management (${activeFollowUpCount}/${threshold})`
+                    : `Escalation Threshold Reached (${activeFollowUpCount}/${threshold})`}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenSettings}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    fontSize: 11,
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 3,
+                  }}
+                >
+                  <Settings2 style={{ width: 11, height: 11 }} />
+                  Rules
+                </button>
+              </div>
+
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '3px 0 0', lineHeight: 1.45 }}>
+                {isResolved
+                  ? 'Task is completed. Escalation alert is resolved.'
+                  : isFailed
+                  ? historyData?.lastEscalationError ||
+                    'Automatic or manual email delivery failed. Check SMTP settings or retry.'
+                  : isSent
+                  ? `Notice sent${historyData?.escalatedAtIST ? ` on ${historyData.escalatedAtIST}` : ''}${
+                      toRecipientCount > 0 ? ` to ${toRecipientCount} primary recipient${toRecipientCount > 1 ? 's' : ''}` : ''
+                    }.`
+                  : `High communication volume reached.${
+                      toRecipientCount > 0
+                        ? ` Notify ${toRecipientCount} configured primary recipient${toRecipientCount > 1 ? 's' : ''}.`
+                        : ' Configure TO recipients in Rules to send notices.'
+                    }`}
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {hasHistory && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setShowHistory((v) => !v)}
+                  style={{ fontSize: 11.5, padding: '6px 10px', whiteSpace: 'nowrap' }}
+                >
+                  <Clock style={{ width: 12, height: 12 }} />
+                  History ({historyData?.history.length || 0})
+                  {showHistory ? <ChevronUp style={{ width: 12, height: 12 }} /> : <ChevronDown style={{ width: 12, height: 12 }} />}
+                </button>
+              )}
+
+              {!isCompleted && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => openConfirm(isFailed)}
+                  disabled={escalating}
+                  style={{
+                    fontSize: 12,
+                    padding: '6px 12px',
+                    background: isFailed || !isSent ? 'var(--high)' : 'var(--bg-elevated)',
+                    borderColor: isFailed || !isSent ? 'var(--high)' : 'var(--border)',
+                    color: isFailed || !isSent ? '#fff' : 'var(--text-primary)',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  {escalating ? (
+                    'Sending…'
+                  ) : isFailed ? (
+                    <>
+                      <RefreshCw style={{ width: 12, height: 12 }} /> Retry Escalation
+                    </>
+                  ) : isSent ? (
+                    <>
+                      <Send style={{ width: 12, height: 12 }} /> Re-escalate
+                    </>
+                  ) : (
+                    <>
+                      <Send style={{ width: 12, height: 12 }} /> Escalate Now
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showHistory && (
+            <div
+              style={{
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              {historyLoading && !historyData ? (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Loading escalation history…</div>
+              ) : (
+                historyData?.history.map((item) => {
+                  const statusColor =
+                    item.deliveryStatus === 'sent'
+                      ? 'var(--completed)'
+                      : item.deliveryStatus === 'failed' || item.deliveryStatus === 'not_configured'
+                      ? 'var(--high)'
+                      : 'var(--text-muted)';
+                  return (
+                    <div
+                      key={item._id}
+                      style={{
+                        fontSize: 11.5,
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 3,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 700, color: statusColor, textTransform: 'uppercase', fontSize: 10.5 }}>
+                          {item.triggerType} • {item.deliveryStatus === 'not_configured' ? 'SMTP Not Configured' : item.deliveryStatus}
+                        </span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                          {item.createdAtIST || new Date(item.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)' }}>{item.reason}</div>
+                      {item.recipients?.to?.length > 0 && (
+                        <div style={{ color: 'var(--text-muted)', fontSize: 11, wordBreak: 'break-word' }}>
+                          To: {item.recipients.to.join(', ')}
+                          {item.recipients.cc?.length > 0 ? ` • CC: ${item.recipients.cc.join(', ')}` : ''}
+                        </div>
+                      )}
+                      {item.error && (
+                        <div style={{ color: 'var(--high)', fontSize: 11 }}>Error: {item.error}</div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
           )}
         </div>
       ) : (
@@ -204,7 +341,7 @@ export default function EscalationBanner({
             padding: '4px 0',
           }}
         >
-          <span className="unselectable" style={{ cursor: 'default' }}>
+          <span>
             Escalation Threshold: <strong style={{ color: 'var(--text-secondary)' }}>{activeFollowUpCount}</strong> / {threshold} logs
           </span>
           <button
@@ -283,7 +420,9 @@ export default function EscalationBanner({
                   <div className="app-dialog-eyebrow app-dialog-eyebrow-primary">
                     Executive Communication
                   </div>
-                  <h3 className="app-dialog-title">Send Escalation Email</h3>
+                  <h3 className="app-dialog-title">
+                    {pendingRetry ? 'Retry Escalation Email' : isSent ? 'Re-send Escalation Email' : 'Send Escalation Email'}
+                  </h3>
                 </div>
               </div>
               <button
@@ -298,17 +437,17 @@ export default function EscalationBanner({
 
             <div className="app-dialog-body">
               <p className="app-dialog-desc">
-                An automated email briefing will be dispatched containing:
+                An email briefing will be sent with:
               </p>
               <div className="app-dialog-card" style={{ gap: 8, margin: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12.5 }}>
+                  <span style={{ color: 'var(--accent)', fontWeight: 700 }}>•</span> Task details, priority, due date, and escalation reason
+                </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12.5 }}>
                   <span style={{ color: 'var(--accent)', fontWeight: 700 }}>•</span> Chronological follow-up timeline & outcomes
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12.5 }}>
-                  <span style={{ color: 'var(--accent)', fontWeight: 700 }}>•</span> Latest response & outstanding next action
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12.5 }}>
-                  <span style={{ color: 'var(--accent)', fontWeight: 700 }}>•</span> Configured TO, CC, and BCC escalation recipients
+                  <span style={{ color: 'var(--accent)', fontWeight: 700 }}>•</span> Configured TO ({toRecipientCount}), CC, and BCC recipients
                 </div>
               </div>
             </div>
@@ -327,7 +466,7 @@ export default function EscalationBanner({
                 onClick={handleConfirmEscalate}
               >
                 <Send style={{ width: 14, height: 14 }} />
-                Send Escalation
+                {pendingRetry ? 'Retry Send' : 'Send Escalation'}
               </button>
             </div>
           </div>

@@ -263,6 +263,13 @@ export async function updateTask(req: Request, res: Response, next: NextFunction
         return;
       }
       updates.workStatus = req.body.workStatus;
+      if (req.body.workStatus === 'Completed') {
+        if (existingTask.escalationStatus === 'escalated' || existingTask.escalationStatus === 'failed') {
+          updates.escalationStatus = 'resolved';
+        }
+      } else if (existingTask.workStatus === 'Completed' && existingTask.escalationStatus === 'resolved') {
+        updates.escalationStatus = (existingTask.escalationCount || 0) > 0 ? 'escalated' : 'none';
+      }
     }
 
     for (const strField of ['description', 'givenBy', 'contactPerson', 'reason', 'remarks', 'inProgressReason', 'pendingReason', 'completedRemarks']) {
@@ -504,31 +511,50 @@ export async function escalateTask(req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    const task = await Task.findById(id);
-    if (!task) {
-      res.status(404).json({ error: 'Task not found' });
+    const { triggerTaskEscalation } = await import('../services/escalationService');
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const triggerType = req.body?.retry ? 'retry' : 'manual';
+
+    const result = await triggerTaskEscalation({
+      taskId: id,
+      triggerType,
+      appBaseUrl: originHeader,
+    });
+
+    if (!result.triggered) {
+      res.status(400).json({
+        error: result.error || result.reason,
+        deliveryStatus: result.deliveryStatus,
+      });
       return;
     }
 
-    const { sendEscalationEmail } = await import('../services/emailService');
-    
-    const settings = await mongoose.model('EscalationSettings').findOne().lean() as any;
-    if (!settings || !settings.enabled) {
-      res.status(400).json({ error: 'Escalation is not enabled in settings' });
+    if (result.deliveryStatus === 'not_configured') {
+      res.status(422).json({
+        error: result.error || 'SMTP credentials are not configured on the server.',
+        deliveryStatus: result.deliveryStatus,
+        log: result.log,
+        task: result.task,
+      });
       return;
     }
 
-    // Wait slightly to ensure Cloudinary webhooks or file streaming has settled in MongoDB
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (result.deliveryStatus === 'failed') {
+      res.status(502).json({
+        error: result.error || 'Failed to send escalation email.',
+        deliveryStatus: result.deliveryStatus,
+        log: result.log,
+        task: result.task,
+      });
+      return;
+    }
 
-    const allFollowUps = await FollowUp.find({ taskId: id, isDeleted: false })
-      .sort({ followUpNumber: -1, createdAt: -1, followUpDate: -1 })
-      .lean();
-    const activeCount = allFollowUps.length;
-
-    await sendEscalationEmail(task, activeCount, settings, allFollowUps);
-    
-    res.json({ message: 'Escalation email sent successfully' });
+    res.json({
+      message: 'Escalation email sent successfully',
+      deliveryStatus: result.deliveryStatus,
+      log: result.log,
+      task: result.task,
+    });
   } catch (err) {
     next(err);
   }

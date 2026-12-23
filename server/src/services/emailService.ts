@@ -18,53 +18,128 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-export async function sendEscalationEmail(task: any, followUpCount: number, settings: any, followUps: any[]) {
-  if (!SMTP_USER || !SMTP_PASS) {
-    console.warn('⚠️ SMTP credentials not configured. Skipping escalation email.');
-    return;
-  }
+export interface EmailDeliveryResult {
+  status: 'sent' | 'failed' | 'not_configured';
+  messageId?: string;
+  error?: string;
+}
 
-  const toList: string[] = [];
-  if (Array.isArray(settings.toRecipients) && settings.toRecipients.length > 0) {
+export interface EscalationEmailResult extends EmailDeliveryResult {
+  recipients: {
+    to: string[];
+    cc: string[];
+    bcc: string[];
+  };
+}
+
+export function isSmtpConfigured(): boolean {
+  return Boolean(SMTP_USER && SMTP_PASS);
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatDateLabel(raw: unknown): string {
+  if (!raw) return 'Not set';
+  const d = new Date(raw as string | number | Date);
+  if (Number.isNaN(d.getTime())) return 'Not set';
+  return d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
+}
+
+function extractRecipientLists(settings: any): { to: string[]; cc: string[]; bcc: string[] } {
+  const to: string[] = [];
+  if (Array.isArray(settings?.toRecipients) && settings.toRecipients.length > 0) {
     settings.toRecipients.forEach((r: any) => {
-      if (r?.email) toList.push(r.email.trim());
+      if (r?.email && typeof r.email === 'string') to.push(r.email.trim());
     });
   } else {
-    // Legacy fallback
-    if (settings.managerEmail) toList.push(settings.managerEmail.trim());
-    if (settings.hodEmail) toList.push(settings.hodEmail.trim());
-    if (settings.dyhodEmail) toList.push(settings.dyhodEmail.trim());
+    if (settings?.managerEmail) to.push(String(settings.managerEmail).trim());
+    if (settings?.hodEmail) to.push(String(settings.hodEmail).trim());
+    if (settings?.dyhodEmail) to.push(String(settings.dyhodEmail).trim());
   }
 
-  const ccList: string[] = [];
-  if (Array.isArray(settings.ccRecipients) && settings.ccRecipients.length > 0) {
+  const cc: string[] = [];
+  if (Array.isArray(settings?.ccRecipients) && settings.ccRecipients.length > 0) {
     settings.ccRecipients.forEach((r: any) => {
-      if (r?.email) ccList.push(r.email.trim());
+      if (r?.email && typeof r.email === 'string') cc.push(r.email.trim());
     });
-  } else if (settings.ccEmail) {
-    settings.ccEmail.split(',').forEach((c: string) => {
-      if (c.trim()) ccList.push(c.trim());
-    });
+  } else if (settings?.ccEmail) {
+    String(settings.ccEmail)
+      .split(',')
+      .forEach((c: string) => {
+        if (c.trim()) cc.push(c.trim());
+      });
   }
 
-  const bccList: string[] = [];
-  if (Array.isArray(settings.bccRecipients) && settings.bccRecipients.length > 0) {
+  const bcc: string[] = [];
+  if (Array.isArray(settings?.bccRecipients) && settings.bccRecipients.length > 0) {
     settings.bccRecipients.forEach((r: any) => {
-      if (r?.email) bccList.push(r.email.trim());
+      if (r?.email && typeof r.email === 'string') bcc.push(r.email.trim());
     });
   }
 
-  const toEmails = toList.filter(Boolean).join(', ');
-  const ccEmails = ccList.filter(Boolean).join(', ');
-  const bccEmails = bccList.filter(Boolean).join(', ');
-  
-  if (!toEmails) {
-    console.warn('⚠️ No recipients configured for escalation emails in TO.');
-    return;
+  return {
+    to: Array.from(new Set(to.filter(Boolean))),
+    cc: Array.from(new Set(cc.filter(Boolean))),
+    bcc: Array.from(new Set(bcc.filter(Boolean))),
+  };
+}
+
+export async function sendEscalationEmail(
+  task: any,
+  followUpCount: number,
+  settings: any,
+  followUps: any[],
+  options: { reason?: string; appBaseUrl?: string } = {}
+): Promise<EscalationEmailResult> {
+  const recipients = extractRecipientLists(settings);
+
+  if (!isSmtpConfigured()) {
+    console.warn('SMTP credentials not configured. Skipping escalation email.');
+    return {
+      status: 'not_configured',
+      error: 'SMTP credentials are not configured on the server.',
+      recipients,
+    };
   }
 
-  const subject = `Action Required: Task Escalation - ${task.title}`;
-  
+  const toEmails = recipients.to.join(', ');
+  const ccEmails = recipients.cc.join(', ');
+  const bccEmails = recipients.bcc.join(', ');
+
+  if (!toEmails) {
+    console.warn('No recipients configured for escalation emails in TO.');
+    return {
+      status: 'failed',
+      error: 'No TO recipients are configured for escalation emails.',
+      recipients,
+    };
+  }
+
+  const safeTaskCode = escapeHtml(String(task.taskId || 'Task'));
+  const safeTitle = escapeHtml(String(task.title || 'Untitled Task'));
+  const safeStatus = escapeHtml(String(task.workStatus || 'Pending'));
+  const safePriority = escapeHtml(String(task.priority || 'Medium'));
+  const safeGivenBy = escapeHtml(String(task.givenBy || 'N/A'));
+  const safeDescription = escapeHtml(String(task.description || 'N/A'));
+  const safeReason = escapeHtml(
+    options.reason || `Follow-up count (${followUpCount}) reached the configured threshold.`
+  );
+  const dueDateLabel = escapeHtml(formatDateLabel(task.dueDate));
+
+  const subject = `Action Required: Task Escalation (${task.taskId || 'Task'}) - ${String(task.title || '').slice(0, 80)}`;
+
   // Sort follow-ups newest first
   const sortedFollowUps = [...followUps].sort((a, b) => {
     const timeA = new Date(a.followUpDate || a.createdAt || 0).getTime();
@@ -72,39 +147,77 @@ export async function sendEscalationEmail(task: any, followUpCount: number, sett
     if (timeB !== timeA) return timeB - timeA;
     return (b.followUpNumber || 0) - (a.followUpNumber || 0);
   });
-  
-  const timelineHtml = sortedFollowUps.map((fu, idx) => `
-    <div style="border-left: 2px solid #cbd5e1; padding-left: 16px; margin-bottom: 24px; position: relative;">
-      <div style="position: absolute; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; left: -5px; top: 6px;"></div>
-      <div style="font-size: 13px; color: #64748b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">
-        Follow-Up #${fu.followUpNumber || (sortedFollowUps.length - idx)} &nbsp;&bull;&nbsp; ${new Date(fu.followUpDate).toLocaleString()} &nbsp;&bull;&nbsp; via ${fu.method}
-      </div>
-      <div style="font-size: 14px; color: #334155; line-height: 1.5;">
-        <strong>Communication:</strong> ${fu.communicated}
-      </div>
-      ${fu.responseReceived ? `<div style="font-size: 14px; color: #334155; margin-top: 6px; line-height: 1.5;"><strong>Response:</strong> ${fu.responseReceived}</div>` : ''}
-      ${fu.contactPerson ? `<div style="font-size: 13px; color: #64748b; margin-top: 6px;"><strong>Contacted:</strong> ${fu.contactPerson}</div>` : ''}
-      ${fu.attachments && fu.attachments.length > 0 ? `
-        <div style="margin-top: 10px; background: #f1f5f9; padding: 10px 14px; border-radius: 6px; border: 1px solid #e2e8f0;">
-          <strong style="font-size: 13px; color: #475569;">Proof Attached for this Follow-Up:</strong>
-          <ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px;">
-            ${fu.attachments.map((att: any) => `<li><a href="${att.url}" target="_blank" style="color: #2563eb; text-decoration: none;">${att.filename}</a></li>`).join('')}
-          </ul>
-        </div>
-      ` : ''}
-    </div>
-  `).join('');
 
-  // Collect all attachments from all follow-ups for the actual email attachments array
+  const latestNextFollowUp = sortedFollowUps.find((fu) => fu.nextFollowUpDate)?.nextFollowUpDate;
+  const nextFollowUpLabel = escapeHtml(formatDateLabel(latestNextFollowUp));
+
+  const cleanBaseUrl =
+    options.appBaseUrl && /^https?:\/\//i.test(options.appBaseUrl)
+      ? options.appBaseUrl.replace(/\/+$/, '')
+      : '';
+  const taskLink = cleanBaseUrl && task.taskId
+    ? `${cleanBaseUrl}/tasks?search=${encodeURIComponent(String(task.taskId))}`
+    : '';
+
+  const timelineHtml = sortedFollowUps
+    .map((fu, idx) => {
+      const fuNum = fu.followUpNumber || sortedFollowUps.length - idx;
+      const fuDateStr = escapeHtml(new Date(fu.followUpDate || fu.createdAt || Date.now()).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }));
+      const fuMethod = escapeHtml(String(fu.method || 'Other'));
+      const fuComm = escapeHtml(String(fu.communicated || ''));
+      const fuResp = fu.responseReceived ? escapeHtml(String(fu.responseReceived)) : '';
+      const fuContact = fu.contactPerson ? escapeHtml(String(fu.contactPerson)) : '';
+
+      const attListHtml =
+        Array.isArray(fu.attachments) && fu.attachments.length > 0
+          ? `<div style="margin-top: 10px; background: #f1f5f9; padding: 10px 14px; border-radius: 6px; border: 1px solid #e2e8f0;">
+              <strong style="font-size: 13px; color: #475569;">Proof Attached for this Follow-Up:</strong>
+              <ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px;">
+                ${fu.attachments
+                  .map((att: any) => {
+                    const safeName = escapeHtml(String(att.filename || 'Attachment'));
+                    const rawUrl = String(att.url || '');
+                    const safeHref = /^https?:\/\//i.test(rawUrl)
+                      ? escapeHtml(rawUrl)
+                      : cleanBaseUrl && rawUrl.startsWith('/')
+                      ? escapeHtml(`${cleanBaseUrl}${rawUrl}`)
+                      : '';
+                    return safeHref
+                      ? `<li><a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: none;">${safeName}</a></li>`
+                      : `<li>${safeName}</li>`;
+                  })
+                  .join('')}
+              </ul>
+            </div>`
+          : '';
+
+      return `
+        <div style="border-left: 2px solid #cbd5e1; padding-left: 16px; margin-bottom: 24px; position: relative;">
+          <div style="position: absolute; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; left: -5px; top: 6px;"></div>
+          <div style="font-size: 13px; color: #64748b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">
+            Follow-Up #${fuNum} &nbsp;&bull;&nbsp; ${fuDateStr} IST &nbsp;&bull;&nbsp; via ${fuMethod}
+          </div>
+          <div style="font-size: 14px; color: #334155; line-height: 1.5;">
+            <strong>Communication:</strong> ${fuComm}
+          </div>
+          ${fuResp ? `<div style="font-size: 14px; color: #334155; margin-top: 6px; line-height: 1.5;"><strong>Response:</strong> ${fuResp}</div>` : ''}
+          ${fuContact ? `<div style="font-size: 13px; color: #64748b; margin-top: 6px;"><strong>Contacted:</strong> ${fuContact}</div>` : ''}
+          ${attListHtml}
+        </div>
+      `;
+    })
+    .join('');
+
+  // Only attach remote http(s) URLs so relative paths never cause ENOENT in nodemailer
   const mailAttachments: any[] = [];
   followUps.forEach((fu: any) => {
-    if (fu.attachments && fu.attachments.length > 0) {
+    if (Array.isArray(fu.attachments) && fu.attachments.length > 0) {
       fu.attachments.forEach((att: any) => {
-        // Prevent duplicate attachments if they somehow share the same URL
-        if (!mailAttachments.find(ma => ma.path === att.url)) {
+        const rawUrl = String(att?.url || '');
+        if (/^https?:\/\//i.test(rawUrl) && !mailAttachments.find((ma) => ma.path === rawUrl)) {
           mailAttachments.push({
-            filename: `FU${fu.followUpNumber}_${att.filename}`,
-            path: att.url
+            filename: `FU${fu.followUpNumber || ''}_${att.filename || 'attachment'}`,
+            path: rawUrl,
           });
         }
       });
@@ -113,56 +226,44 @@ export async function sendEscalationEmail(task: any, followUpCount: number, sett
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 650px; margin: 0 auto; color: #1e293b; line-height: 1.6; background-color: #ffffff;">
-      
-      <!-- Header -->
       <div style="background-color: #0f172a; padding: 24px 32px; border-radius: 8px 8px 0 0;">
-        <h2 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -0.01em;">Task Escalation Notice</h2>
+        <h2 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -0.01em;">Task Escalation Notice (${safeTaskCode})</h2>
       </div>
-      
-      <!-- Body -->
       <div style="padding: 32px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px;">
         <p style="margin-top: 0; font-size: 15px;">
-          Please be advised that this task requires immediate managerial attention due to a high volume of pending follow-ups (<strong>${followUpCount}</strong> recorded).
+          Please be advised that task <strong>${safeTaskCode}</strong> requires managerial attention.
         </p>
-        
-        <!-- Task Details -->
-        <div style="margin: 28px 0; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+        <div style="margin: 16px 0; padding: 12px 16px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; font-size: 13.5px; color: #991b1b;">
+          <strong>Escalation Reason:</strong> ${safeReason} (<strong>${followUpCount}</strong> active follow-ups recorded)
+        </div>
+        <div style="margin: 24px 0; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
           <div style="background-color: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 12px 20px;">
             <h3 style="margin: 0; font-size: 14px; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.05em;">Task Details</h3>
           </div>
           <div style="padding: 20px;">
-            <div style="margin-bottom: 12px;">
-              <span style="display: inline-block; width: 100px; color: #64748b; font-size: 14px;">Title:</span>
-              <strong style="color: #0f172a; font-size: 15px;">${task.title}</strong>
-            </div>
-            <div style="margin-bottom: 12px;">
-              <span style="display: inline-block; width: 100px; color: #64748b; font-size: 14px;">Status:</span>
-              <span style="display: inline-block; padding: 2px 8px; background: #fef3c7; color: #92400e; border-radius: 4px; font-size: 13px; font-weight: 500;">${task.workStatus}</span>
-            </div>
-            <div style="margin-bottom: 12px;">
-              <span style="display: inline-block; width: 100px; color: #64748b; font-size: 14px;">Priority:</span>
-              <span style="color: #0f172a; font-size: 14px; font-weight: 500;">${task.priority}</span>
-            </div>
-            <div style="margin-bottom: 12px;">
-              <span style="display: inline-block; width: 100px; color: #64748b; font-size: 14px;">Assigned By:</span>
-              <span style="color: #0f172a; font-size: 14px;">${task.givenBy || 'N/A'}</span>
-            </div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Task ID:</span><strong style="color: #0f172a; font-size: 14px;">${safeTaskCode}</strong></div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Title:</span><strong style="color: #0f172a; font-size: 15px;">${safeTitle}</strong></div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Status:</span><span style="display: inline-block; padding: 2px 8px; background: #fef3c7; color: #92400e; border-radius: 4px; font-size: 13px; font-weight: 500;">${safeStatus}</span></div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Priority:</span><span style="color: #0f172a; font-size: 14px; font-weight: 500;">${safePriority}</span></div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Due Date:</span><span style="color: #0f172a; font-size: 14px;">${dueDateLabel}</span></div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Next Follow-Up:</span><span style="color: #0f172a; font-size: 14px;">${nextFollowUpLabel}</span></div>
+            <div style="margin-bottom: 10px;"><span style="display: inline-block; width: 120px; color: #64748b; font-size: 14px;">Assigned By:</span><span style="color: #0f172a; font-size: 14px;">${safeGivenBy}</span></div>
             <div style="margin-bottom: 0;">
               <span style="display: block; color: #64748b; font-size: 14px; margin-bottom: 4px;">Description:</span>
-              <div style="color: #334155; font-size: 14px; background: #f8fafc; padding: 12px; border-radius: 6px;">${task.description || 'N/A'}</div>
+              <div style="color: #334155; font-size: 14px; background: #f8fafc; padding: 12px; border-radius: 6px;">${safeDescription}</div>
             </div>
           </div>
         </div>
-
-        <!-- Follow-Up Timeline -->
-        <h3 style="font-size: 16px; font-weight: 600; color: #0f172a; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px; margin-top: 36px; margin-bottom: 24px;">Complete Communication History</h3>
-        
-        <div style="padding-left: 8px;">
-          ${timelineHtml}
-        </div>
-        
-        <!-- Footer -->
-        <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0;">
+        ${
+          taskLink
+            ? `<div style="margin: 20px 0;">
+                <a href="${escapeHtml(taskLink)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 18px; background: #0f172a; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 13px; font-weight: 600;">View Task in TasksManager</a>
+              </div>`
+            : ''
+        }
+        <h3 style="font-size: 16px; font-weight: 600; color: #0f172a; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px; margin-top: 32px; margin-bottom: 20px;">Complete Communication History</h3>
+        <div style="padding-left: 8px;">${timelineHtml}</div>
+        <div style="margin-top: 36px; padding-top: 20px; border-top: 1px solid #e2e8f0;">
           <p style="font-size: 12px; color: #94a3b8; margin: 0; text-align: center;">
             This is an automated escalation notice generated by the TasksManager System.<br/>
             Please coordinate internally for resolution.
@@ -182,25 +283,21 @@ export async function sendEscalationEmail(task: any, followUpCount: number, sett
       html,
       attachments: mailAttachments,
     });
-    console.log(`✉️ Escalation email sent for ${task.taskId}: ${info.messageId}`);
+    console.log(`Escalation email sent for ${task.taskId}: ${info.messageId}`);
+    return {
+      status: 'sent',
+      messageId: info.messageId,
+      recipients,
+    };
   } catch (err) {
-    console.error('❌ Failed to send escalation email:', err);
+    const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
+    console.error('Failed to send escalation email:', err);
+    return {
+      status: 'failed',
+      error: msg,
+      recipients,
+    };
   }
-}
-
-export interface EmailDeliveryResult {
-  status: 'sent' | 'failed' | 'not_configured';
-  messageId?: string;
-  error?: string;
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 export interface SendRecipientPinEmailParams {
@@ -284,5 +381,62 @@ export async function sendRecipientAccessPinEmail(
     const message = err instanceof Error ? err.message : 'Unknown SMTP delivery error';
     console.error('[Email] Failed to deliver recipient Access PIN email:', message);
     return { status: 'failed', error: message };
+  }
+}
+
+export async function sendSecurityAlertEmail(params: {
+  toEmail: string;
+  title: string;
+  riskLevel: string;
+  summary: string;
+  evidence: string;
+  affectedLinkLabel: string;
+  autoProtectionReason?: string | null;
+  attemptCount: number;
+}): Promise<EmailDeliveryResult> {
+  if (!isSmtpConfigured()) {
+    return { status: 'not_configured', error: 'SMTP credentials are not configured.' };
+  }
+  if (!params.toEmail) {
+    return { status: 'failed', error: 'No security alert email address configured.' };
+  }
+
+  const safeTitle = escapeHtml(params.title);
+  const safeRisk = escapeHtml(params.riskLevel.toUpperCase());
+  const safeSummary = escapeHtml(params.summary);
+  const safeEvidence = escapeHtml(params.evidence);
+  const safeLink = escapeHtml(params.affectedLinkLabel);
+  const safeProtection = params.autoProtectionReason ? escapeHtml(params.autoProtectionReason) : 'None';
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; color: #1e293b; background: #fff;">
+      <div style="background: #7f1d1d; padding: 20px 26px; border-radius: 8px 8px 0 0;">
+        <h2 style="color: #fff; margin: 0; font-size: 18px;">Security Alert [${safeRisk}]: ${safeTitle}</h2>
+      </div>
+      <div style="padding: 24px; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px;">
+        <p style="margin-top: 0; font-size: 14px;">${safeSummary}</p>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; font-size: 13px;">
+          <div><strong>Affected Scope:</strong> ${safeLink}</div>
+          <div style="margin-top: 6px;"><strong>Attempts Recorded:</strong> ${params.attemptCount}</div>
+          <div style="margin-top: 6px;"><strong>Evidence:</strong> ${safeEvidence}</div>
+          <div style="margin-top: 6px;"><strong>Automatic Protection:</strong> ${safeProtection}</div>
+        </div>
+        <p style="font-size: 12px; color: #64748b; margin-top: 18px; margin-bottom: 0;">
+          Review this incident in TasksManager &rarr; Share &amp; Access &rarr; Security.
+        </p>
+      </div>
+    </div>
+  `;
+
+  try {
+    const info = await transporter.sendMail({
+      from: `"TasksManager Security" <${FROM_EMAIL}>`,
+      to: params.toEmail,
+      subject: `[Security ${safeRisk}] ${params.title}`,
+      html,
+    });
+    return { status: 'sent', messageId: info.messageId };
+  } catch (err) {
+    return { status: 'failed', error: err instanceof Error ? err.message : 'Failed to send security alert email' };
   }
 }

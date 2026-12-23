@@ -184,8 +184,11 @@ export function useTasks() {
     clearTasksCache();
   }, []);
 
-  const escalateTask = useCallback(async (id: string): Promise<void> => {
-    await apiFetch(`/api/tasks/${id}/escalate`, { method: 'POST' });
+  const escalateTask = useCallback(async (id: string, retry = false): Promise<void> => {
+    await apiFetch(`/api/tasks/${id}/escalate`, {
+      method: 'POST',
+      body: retry ? { retry: true } : undefined,
+    });
     clearTasksCache();
   }, []);
 

@@ -4,6 +4,7 @@ import { applyISTTimestamps } from '../utils/istDate';
 
 export type Priority = 'High' | 'Medium' | 'Low';
 export type WorkStatus = 'InProgress' | 'Pending' | 'Completed';
+export type TaskEscalationStatus = 'none' | 'escalated' | 'failed' | 'resolved';
 
 export interface ITask extends Document {
   userId: string | null;
@@ -27,6 +28,12 @@ export interface ITask extends Document {
   deletedAt: Date | null;
   deletedAtIST?: string | null;
   deletedReason: string;
+  escalationStatus?: TaskEscalationStatus;
+  escalatedAt?: Date | null;
+  escalatedAtIST?: string | null;
+  lastEscalationReason?: string;
+  lastEscalationError?: string;
+  escalationCount?: number;
   createdAt: Date;
   updatedAt: Date;
   createdAtIST?: string;
@@ -88,6 +95,15 @@ const TaskSchema = new Schema<ITask>(
     isDeleted: { type: Boolean, default: false, index: true },
     deletedAt: { type: Date, default: null },
     deletedReason: { type: String, default: '' },
+    escalationStatus: {
+      type: String,
+      enum: ['none', 'escalated', 'failed', 'resolved'],
+      default: 'none',
+    },
+    escalatedAt: { type: Date, default: null },
+    lastEscalationReason: { type: String, default: '' },
+    lastEscalationError: { type: String, default: '' },
+    escalationCount: { type: Number, default: 0 },
   },
   {
     timestamps: true,
@@ -96,7 +112,7 @@ const TaskSchema = new Schema<ITask>(
   }
 );
 
-applyISTTimestamps(TaskSchema, ['date', 'dueDate', 'deletedAt']);
+applyISTTimestamps(TaskSchema, ['date', 'dueDate', 'deletedAt', 'escalatedAt']);
 
 TaskSchema.index({ date: -1, workStatus: 1 });
 TaskSchema.index({ workStatus: 1 });

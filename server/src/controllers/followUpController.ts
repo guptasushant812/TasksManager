@@ -101,9 +101,34 @@ export async function createFollowUp(req: Request, res: Response, next: NextFunc
 
     await followUp.save();
 
+    let escalation: {
+      triggered: boolean;
+      deliveryStatus: string;
+      reason: string;
+      error?: string | null;
+    } | null = null;
+    try {
+      const { triggerTaskEscalation } = await import('../services/escalationService');
+      const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      const escResult = await triggerTaskEscalation({
+        taskId,
+        triggerType: 'auto',
+        appBaseUrl: originHeader,
+      });
+      if (escResult.triggered) {
+        escalation = {
+          triggered: escResult.triggered,
+          deliveryStatus: escResult.deliveryStatus,
+          reason: escResult.reason,
+          error: escResult.error,
+        };
+      }
+    } catch (escErr) {
+      console.error('Auto-escalation evaluation failed:', escErr);
+    }
 
-
-    res.status(201).json(followUp);
+    const fuObj = followUp.toObject ? followUp.toObject() : { ...followUp };
+    res.status(201).json({ ...fuObj, escalation });
   } catch (err) {
     next(err);
   }

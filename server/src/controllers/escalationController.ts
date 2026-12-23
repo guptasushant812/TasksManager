@@ -1,5 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import EscalationSettings from '../models/EscalationSettings';
+import EscalationLog from '../models/EscalationLog';
+import Task from '../models/Task';
+import { isSmtpConfigured } from '../services/emailService';
 
 function isValidEmail(email: string): boolean {
   if (!email || typeof email !== 'string') return false;
@@ -50,7 +54,50 @@ export async function getEscalationSettings(req: Request, res: Response, next: N
         .map((email) => ({ email, tag: 'CC' }));
     }
 
-    res.json(settings);
+    const data = settings.toObject ? settings.toObject() : { ...settings };
+    res.json({
+      ...data,
+      smtpConfigured: isSmtpConfigured(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getTaskEscalationHistory(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { taskId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(taskId)) {
+      res.status(400).json({ error: 'Invalid task ID' });
+      return;
+    }
+
+    const [task, history] = await Promise.all([
+      Task.findById(
+        taskId,
+        'taskId workStatus escalationStatus escalatedAt escalatedAtIST lastEscalationReason lastEscalationError escalationCount'
+      ).lean(),
+      EscalationLog.find({ taskId }).sort({ createdAt: -1 }).limit(25).lean(),
+    ]);
+
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    res.json({
+      taskId: task._id,
+      taskCode: task.taskId,
+      workStatus: task.workStatus,
+      escalationStatus: task.escalationStatus || 'none',
+      escalatedAt: task.escalatedAt || null,
+      escalatedAtIST: task.escalatedAtIST || null,
+      lastEscalationReason: task.lastEscalationReason || '',
+      lastEscalationError: task.lastEscalationError || '',
+      escalationCount: task.escalationCount || 0,
+      smtpConfigured: isSmtpConfigured(),
+      history,
+    });
   } catch (err) {
     next(err);
   }
@@ -163,7 +210,11 @@ export async function updateEscalationSettings(req: Request, res: Response, next
     }
 
     await settings.save();
-    res.json(settings);
+    const data = settings.toObject ? settings.toObject() : { ...settings };
+    res.json({
+      ...data,
+      smtpConfigured: isSmtpConfigured(),
+    });
   } catch (err) {
     next(err);
   }
