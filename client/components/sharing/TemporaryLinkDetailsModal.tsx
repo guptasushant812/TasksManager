@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import {
   copyToClipboard,
   getDefaultCustomISTInput,
@@ -45,6 +46,7 @@ export default function TemporaryLinkDetailsModal({
   onFeedback,
 }: TemporaryLinkDetailsModalProps) {
   const { shouldRender, isClosing } = useAnimatedPresence(open && Boolean(link), 180);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const lastLinkRef = useRef<TemporaryShareLinkItem | null>(link);
   if (link) lastLinkRef.current = link;
   const activeLink = link || lastLinkRef.current;
@@ -59,6 +61,7 @@ export default function TemporaryLinkDetailsModal({
   const [durationUnit, setDurationUnit] = useState<DurationUnit>('days');
   const [customDateTime, setCustomDateTime] = useState(getDefaultCustomISTInput);
   const [confirmAction, setConfirmAction] = useState<'revoke' | 'hide' | 'clear_history' | null>(null);
+  useDialogFocus(open && Boolean(link), dialogRef, !confirmAction);
 
   const loadHistory = useCallback(async () => {
     if (!link) return;
@@ -102,6 +105,10 @@ export default function TemporaryLinkDetailsModal({
 
   const displayLink = history?.link || activeLink;
   const isActive = displayLink.effectiveStatus === 'active';
+  const isEligible =
+    displayLink.effectiveStatus === 'active' || displayLink.effectiveStatus === 'scheduled';
+  const displayStatus =
+    !publicEnabled && isEligible ? 'paused' : displayLink.effectiveStatus;
 
   const handleCopy = async () => {
     if (!displayLink.shareUrl || !publicEnabled) return;
@@ -170,7 +177,7 @@ export default function TemporaryLinkDetailsModal({
           body: {
             scope: 'temporary_link',
             targetId: displayLink._id,
-            terminateSharedSessions: true,
+            terminateSharedSessions: false,
           },
         });
         await loadHistory();
@@ -187,6 +194,8 @@ export default function TemporaryLinkDetailsModal({
   return createPortal(
     <div className="share-modal-overlay" data-closing={isClosing ? 'true' : 'false'} style={{ zIndex: 1200 }}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="share-modal-box"
         data-closing={isClosing ? 'true' : 'false'}
         role="dialog"
@@ -289,7 +298,7 @@ export default function TemporaryLinkDetailsModal({
             >
               <div className="label" style={{ marginBottom: 4 }}>Status</div>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)', textTransform: 'capitalize' }}>
-                {displayLink.effectiveStatus}
+                {displayStatus}
               </div>
             </div>
             <div
@@ -382,16 +391,18 @@ export default function TemporaryLinkDetailsModal({
                 </button>
               )}
 
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => setConfirmAction('hide')}
-                className="btn btn-ghost"
-                style={{ fontSize: 12, gap: 5, color: 'var(--text-muted)' }}
-              >
-                <EyeOff size={13} />
-                Hide from View
-              </button>
+              {!isEligible && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => setConfirmAction('hide')}
+                  className="btn btn-ghost"
+                  style={{ fontSize: 12, gap: 5, color: 'var(--text-muted)' }}
+                >
+                  <EyeOff size={13} />
+                  Hide from List
+                </button>
+              )}
             </div>
 
             {editOpen && isActive && (

@@ -3,6 +3,8 @@ export type PublicShareMode = 'lifetime' | 'temporary';
 export type RecipientAccessType = 'lifetime' | 'duration' | 'custom_date';
 export type EffectiveRecipientStatus = 'active' | 'scheduled' | 'expiring_soon' | 'expired' | 'revoked';
 export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed' | 'not_configured';
+export type SharingWorkspaceTab = 'access' | 'devices' | 'activity';
+export type ShareCreationMethod = 'public_lifetime' | 'temporary_link' | 'private_recipient';
 
 export interface EmailDeliveryResult {
   status: 'sent' | 'failed' | 'not_configured';
@@ -82,12 +84,19 @@ export interface RecipientItem {
 export interface SharedSessionItem {
   _id: string;
   accessMethod: 'public_link' | 'private_recipient';
+  recipientId?: string | null;
+  temporaryLinkId?: string | null;
   email?: string | null;
   device: string;
   browser: string;
+  browserVersion?: string | null;
   os: string;
+  osVersion?: string | null;
   ipAddress: string;
   status: 'active' | 'logged_out' | 'revoked' | 'expired';
+  revokedReason?: string | null;
+  firstLoginAt?: string | null;
+  firstLoginAtIST?: string | null;
   createdAt: string;
   createdAtIST?: string | null;
   lastActiveAt: string;
@@ -102,6 +111,9 @@ export interface AuditEvent {
   actorType?: 'owner' | 'recipient' | 'public_visitor' | 'system';
   accessMethod?: 'public_link' | 'private_recipient' | null;
   outcome?: 'success' | 'failure' | 'blocked';
+  recipientId?: string | null;
+  temporaryLinkId?: string | null;
+  sessionId?: string | null;
   recipientEmail?: string | null;
   recipientName?: string | null;
   device: string;
@@ -109,6 +121,10 @@ export interface AuditEvent {
   os: string;
   ipAddress: string;
   details?: string | null;
+  reason?: string | null;
+  previousState?: Record<string, unknown> | null;
+  newState?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
   timestampIST?: string | null;
 }
 

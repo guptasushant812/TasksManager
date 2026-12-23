@@ -1,8 +1,9 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
 import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 
 interface ShareConfirmDialogProps {
   open: boolean;
@@ -26,6 +27,8 @@ export default function ShareConfirmDialog({
   onCancel,
 }: ShareConfirmDialogProps) {
   const { shouldRender, isClosing } = useAnimatedPresence(open, 180);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -49,6 +52,8 @@ export default function ShareConfirmDialog({
       style={{ zIndex: 1300 }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="share-modal-box"
         data-closing={isClosing ? 'true' : 'false'}
         role="alertdialog"

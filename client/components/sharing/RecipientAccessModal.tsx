@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Clock, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { getDefaultCustomISTInput, istInputToUtcIso } from '@/lib/sharingUtils';
 import { DurationUnit, RecipientAccessType, RecipientItem } from '@/types/sharing';
 import ValidityPicker from './ValidityPicker';
@@ -32,6 +33,8 @@ export default function RecipientAccessModal({
   const [startMode, setStartMode] = useState<'now' | 'scheduled'>('now');
   const [customStartDate, setCustomStartDate] = useState<string>(() => getDefaultCustomISTInput(1));
   const [saving, setSaving] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(open && Boolean(recipient), dialogRef);
 
   const recipientId = recipient?._id ?? null;
 
@@ -129,6 +132,8 @@ export default function RecipientAccessModal({
   return createPortal(
     <div className="share-modal-overlay" style={{ zIndex: 1300 }}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="share-modal-box"
         role="dialog"
         aria-modal="true"

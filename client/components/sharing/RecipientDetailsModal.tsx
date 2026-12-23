@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { copyToClipboard, formatDisplayIp } from '@/lib/sharingUtils';
 import {
   AuditEvent,
@@ -60,6 +61,7 @@ export default function RecipientDetailsModal({
   onFeedback,
 }: RecipientDetailsModalProps) {
   const { shouldRender, isClosing } = useAnimatedPresence(open && Boolean(recipient), 180);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const lastRecipientRef = useRef<RecipientItem | null>(recipient);
   if (recipient) lastRecipientRef.current = recipient;
   const activeRecipient = recipient || lastRecipientRef.current;
@@ -77,6 +79,7 @@ export default function RecipientDetailsModal({
   const [confirmAction, setConfirmAction] = useState<
     'regenerate' | 'revoke' | 'hide' | 'clear_history' | null
   >(null);
+  useDialogFocus(open && Boolean(recipient), dialogRef, !confirmAction && !accessModalMode);
 
   const onFeedbackRef = useRef(onFeedback);
   useEffect(() => {
@@ -223,7 +226,7 @@ export default function RecipientDetailsModal({
           body: {
             scope: 'recipient',
             targetId: displayRecipient._id,
-            terminateSharedSessions: true,
+            terminateSharedSessions: false,
           },
         });
         await loadHistory();
@@ -240,6 +243,8 @@ export default function RecipientDetailsModal({
   return createPortal(
     <div className="share-modal-overlay" data-closing={isClosing ? 'true' : 'false'} style={{ zIndex: 1200 }}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="share-modal-box"
         data-closing={isClosing ? 'true' : 'false'}
         role="dialog"
@@ -543,42 +548,44 @@ export default function RecipientDetailsModal({
               )}
 
               {isRevokedOrExpired && (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => setAccessModalMode('restore')}
-                  className="btn btn-ghost"
-                  style={{
-                    fontSize: 12,
-                    gap: 5,
-                    color: 'var(--accent)',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--accent-subtle)',
-                  }}
-                >
-                  <RotateCcw size={13} />
-                  Restore Access
-                </button>
-              )}
+                <>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => setAccessModalMode('restore')}
+                    className="btn btn-ghost"
+                    style={{
+                      fontSize: 12,
+                      gap: 5,
+                      color: 'var(--accent)',
+                      border: '1px solid rgba(16, 185, 129, 0.35)',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--accent-subtle)',
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    Restore Access
+                  </button>
 
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => setConfirmAction('hide')}
-                className="btn btn-ghost"
-                style={{
-                  fontSize: 12,
-                  gap: 5,
-                  color: 'var(--text-muted)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-surface)',
-                }}
-              >
-                <EyeOff size={13} />
-                Hide from View
-              </button>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => setConfirmAction('hide')}
+                    className="btn btn-ghost"
+                    style={{
+                      fontSize: 12,
+                      gap: 5,
+                      color: 'var(--text-muted)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-surface)',
+                    }}
+                  >
+                    <EyeOff size={13} />
+                    Hide from List
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
