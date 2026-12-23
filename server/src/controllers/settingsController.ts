@@ -10,17 +10,17 @@ import {
   setActiveSessionCache,
 } from '../middleware/sessionValidator';
 import {
+  checkRateLimit,
   ensurePublicShareLink,
+  recordRateLimitFailure,
   recordShareAudit,
+  resetRateLimit,
   revokePublicLinkSessions,
 } from '../services/shareAccessService';
 import {
   hashPassword,
   verifyPassword,
   generateSessionToken,
-  checkBruteForceLock,
-  recordFailedAttempt,
-  resetFailedAttempts,
   getSessionCookieOptions,
   generatePublicShareToken,
   hashPublicToken,
@@ -95,12 +95,99 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
   }
 }
 
+function parseClientTimestamp(raw: unknown): Date {
+  const now = Date.now();
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return new Date(Math.min(now + 5000, Math.max(0, raw)));
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) {
+      return new Date(Math.min(now + 5000, Math.max(0, parsed)));
+    }
+  }
+  return new Date(now);
+}
+
+const VALID_THEMES = new Set(['dark', 'kanso']);
+const VALID_TONES = new Set(['chime', 'bell', 'pulse', 'soft']);
+
 export async function updateSettings(req: Request, res: Response, next: NextFunction) {
   try {
-    const { isPublicShareEnabled, aiKeys, preferredAiModel, activeAiProvider } = req.body;
+    const {
+      isPublicShareEnabled,
+      aiKeys,
+      preferredAiModel,
+      activeAiProvider,
+      theme,
+      themeUpdatedAt,
+      notificationPreferences,
+      notificationPreferencesUpdatedAt,
+      securityTimeoutMs,
+      securityTimeoutUpdatedAt,
+    } = req.body;
     let settings = await Settings.findOne();
     if (!settings) {
       settings = new Settings();
+    }
+
+    if (typeof theme === 'string' && VALID_THEMES.has(theme)) {
+      const incomingAt = parseClientTimestamp(themeUpdatedAt);
+      const currentAt = settings.themeUpdatedAt ? new Date(settings.themeUpdatedAt) : null;
+      if (!currentAt || incomingAt.getTime() >= currentAt.getTime()) {
+        settings.theme = theme as 'dark' | 'kanso';
+        settings.themeUpdatedAt = incomingAt;
+      }
+    }
+
+    if (notificationPreferences && typeof notificationPreferences === 'object') {
+      const incomingAt = parseClientTimestamp(notificationPreferencesUpdatedAt);
+      const currentAt = settings.notificationPreferencesUpdatedAt
+        ? new Date(settings.notificationPreferencesUpdatedAt)
+        : null;
+      if (!currentAt || incomingAt.getTime() >= currentAt.getTime()) {
+        const currentPrefs = settings.notificationPreferences || {
+          overdueAlerts: true,
+          escalationAlerts: true,
+          soundAlerts: false,
+          soundTone: 'chime',
+          desktopAlerts: false,
+        };
+        settings.notificationPreferences = {
+          overdueAlerts:
+            typeof notificationPreferences.overdueAlerts === 'boolean'
+              ? notificationPreferences.overdueAlerts
+              : currentPrefs.overdueAlerts,
+          escalationAlerts:
+            typeof notificationPreferences.escalationAlerts === 'boolean'
+              ? notificationPreferences.escalationAlerts
+              : currentPrefs.escalationAlerts,
+          soundAlerts:
+            typeof notificationPreferences.soundAlerts === 'boolean'
+              ? notificationPreferences.soundAlerts
+              : currentPrefs.soundAlerts,
+          soundTone:
+            typeof notificationPreferences.soundTone === 'string' && VALID_TONES.has(notificationPreferences.soundTone)
+              ? (notificationPreferences.soundTone as 'chime' | 'bell' | 'pulse' | 'soft')
+              : currentPrefs.soundTone || 'chime',
+          desktopAlerts:
+            typeof notificationPreferences.desktopAlerts === 'boolean'
+              ? notificationPreferences.desktopAlerts
+              : currentPrefs.desktopAlerts,
+        };
+        settings.notificationPreferencesUpdatedAt = incomingAt;
+      }
+    }
+
+    if (typeof securityTimeoutMs === 'number' && Number.isFinite(securityTimeoutMs) && securityTimeoutMs >= 0) {
+      const incomingAt = parseClientTimestamp(securityTimeoutUpdatedAt);
+      const currentAt = settings.securityTimeoutUpdatedAt
+        ? new Date(settings.securityTimeoutUpdatedAt)
+        : null;
+      if (!currentAt || incomingAt.getTime() >= currentAt.getTime()) {
+        settings.securityTimeoutMs = securityTimeoutMs;
+        settings.securityTimeoutUpdatedAt = incomingAt;
+      }
     }
 
     if (typeof isPublicShareEnabled === 'boolean') {
@@ -220,6 +307,7 @@ export async function persistAuthSessionWithRetry(
     browser: string;
     os: string;
     device: string;
+    location?: string | null;
     loginAt: Date;
     lastActiveAt: Date;
     timeoutMsSnapshot: number;
@@ -261,9 +349,11 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
   try {
     const { password, timeoutMs } = req.body;
     const clientInfo = parseClientInfo(req);
+    const rateCheckNow = new Date();
+    const rateLimitKey = `owner:login:ip:${clientInfo.ipAddress}`;
 
-    // Enforce server-side brute-force lockout
-    const lockStatus = checkBruteForceLock(clientInfo.ipAddress);
+    // Enforce persistent MongoDB-backed brute-force lockout
+    const lockStatus = await checkRateLimit(rateLimitKey, rateCheckNow);
     if (lockStatus.isLocked) {
       await LoginAttempt.create({
         ipAddress: clientInfo.ipAddress,
@@ -271,6 +361,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
         browser: clientInfo.browser,
         os: clientInfo.os,
         device: clientInfo.device,
+        location: clientInfo.location,
         success: false,
         failureReason: 'Rate limit lockout',
       }).catch(() => {});
@@ -315,7 +406,14 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     const isValid = await verifyPassword(trimmed, storedHash);
 
     if (!isValid) {
-      const failResult = recordFailedAttempt(clientInfo.ipAddress);
+      const failResult = await recordRateLimitFailure({
+        key: rateLimitKey,
+        scope: 'ip',
+        maxAttempts: 5,
+        windowMs: 15 * 60 * 1000,
+        lockoutMs: 15 * 60 * 1000,
+        now: rateCheckNow,
+      });
 
       LoginAttempt.create({
         ipAddress: clientInfo.ipAddress,
@@ -323,6 +421,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
         browser: clientInfo.browser,
         os: clientInfo.os,
         device: clientInfo.device,
+        location: clientInfo.location,
         success: false,
         failureReason: 'Incorrect password',
       }).catch(() => {});
@@ -347,7 +446,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     }
 
     // Password is valid - reset failed attempts
-    resetFailedAttempts(clientInfo.ipAddress);
+    await resetRateLimit(rateLimitKey).catch(() => {});
 
     // Auto-upgrade legacy hash to modern scrypt hash only after DB write succeeds
     if (!storedHash.startsWith('scrypt:')) {
@@ -394,6 +493,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
         browser: clientInfo.browser,
         os: clientInfo.os,
         device: clientInfo.device,
+        location: clientInfo.location,
         loginAt: now,
         lastActiveAt: now,
         timeoutMsSnapshot: parsedTimeout,
@@ -410,12 +510,32 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
 
     const passwordUpdatedAt = cachedUpdatedAt ? cachedUpdatedAt.toISOString() : null;
 
+    const prefsDoc = await Settings.findOne(
+      {},
+      'theme themeUpdatedAt notificationPreferences notificationPreferencesUpdatedAt securityTimeoutMs securityTimeoutUpdatedAt'
+    ).lean();
+
     res.json({
       valid: true,
       sessionToken,
       passwordUpdatedAt,
       loginAt: now.toISOString(),
       timeoutMsSnapshot: parsedTimeout,
+      preferences: prefsDoc
+        ? {
+            theme: prefsDoc.theme || 'dark',
+            themeUpdatedAt: prefsDoc.themeUpdatedAt ? new Date(prefsDoc.themeUpdatedAt).toISOString() : null,
+            notificationPreferences: prefsDoc.notificationPreferences || null,
+            notificationPreferencesUpdatedAt: prefsDoc.notificationPreferencesUpdatedAt
+              ? new Date(prefsDoc.notificationPreferencesUpdatedAt).toISOString()
+              : null,
+            securityTimeoutMs:
+              typeof prefsDoc.securityTimeoutMs === 'number' ? prefsDoc.securityTimeoutMs : 900000,
+            securityTimeoutUpdatedAt: prefsDoc.securityTimeoutUpdatedAt
+              ? new Date(prefsDoc.securityTimeoutUpdatedAt).toISOString()
+              : null,
+          }
+        : null,
     });
   } catch (err) {
     next(err);

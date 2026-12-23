@@ -60,6 +60,7 @@ import { TaskProvider } from '@/context/TaskContext';
 import Sidebar from '@/components/layout/Sidebar';
 import PasswordGate from '@/components/auth/PasswordGate';
 import ToastContainer from '@/components/ui/ToastContainer';
+import AccountSyncManager from '@/components/layout/AccountSyncManager';
 
 import { getSiteUrl } from '@/lib/siteUrl';
 import { DEFAULT_TITLE, OG_IMAGE, SITE_NAME, TWITTER_IMAGE } from '@/lib/metadata';
@@ -234,6 +235,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body style={{ background: 'var(--bg-base)', color: 'var(--text-primary)', minHeight: '100dvh', display: 'flex' }}>
+        <AccountSyncManager />
         <PasswordGate>
           <TaskProvider>
             <Sidebar />

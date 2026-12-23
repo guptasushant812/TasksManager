@@ -3,6 +3,7 @@ import { useState, useEffect, ReactNode, useRef, useCallback } from 'react';
 import { Eye, EyeOff, Clock, Lock } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { apiFetch, warmUpBackend } from '@/lib/api';
+import { applyServerPreferences, ServerAccountPreferences } from '@/lib/accountSync';
 import {
   getSessionStatus,
   recordRealActivity,
@@ -526,6 +527,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         valid: boolean;
         sessionToken?: string;
         passwordUpdatedAt?: string | null;
+        preferences?: ServerAccountPreferences | null;
         error?: string;
         locked?: boolean;
         remainingSeconds?: number;
@@ -535,6 +537,9 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       });
 
       if (res.valid) {
+        if (res.preferences) {
+          applyServerPreferences(res.preferences);
+        }
         handleUnlockSuccess(res.passwordUpdatedAt || null, res.sessionToken || null);
       } else {
         triggerErrorFeedback(res.error || 'Incorrect passcode. Try again.', true);
