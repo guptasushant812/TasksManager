@@ -28,6 +28,7 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
         $project: {
           taskId: 1,
           title: 1,
+          priority: 1,
           dueDate: 1,
           fuCount: { $size: '$followUps' },
           lastFu: { $arrayElemAt: ['$followUps', 0] },
@@ -61,6 +62,7 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
       _id: string;
       taskId: string;
       title: string;
+      priority?: string;
       dueDate: string | null;
       nextFollowUpDate: string | null;
     }> = [];
@@ -68,6 +70,7 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
       _id: string;
       taskId: string;
       title: string;
+      priority?: string;
       followUpCount: number;
     }> = [];
 
@@ -78,26 +81,24 @@ export async function getSummary(req: Request, res: Response, next: NextFunction
 
       if (isFuOverdue || isDueOverdue) {
         overdueFollowUps++;
-        if (overdueItems.length < 5) {
-          overdueItems.push({
-            _id: String(task._id),
-            taskId: task.taskId,
-            title: task.title,
-            dueDate: task.dueDate && !isNaN(new Date(task.dueDate).getTime()) ? new Date(task.dueDate).toISOString() : null,
-            nextFollowUpDate: nextFuDate && !isNaN(nextFuDate.getTime()) ? nextFuDate.toISOString() : null,
-          });
-        }
+        overdueItems.push({
+          _id: String(task._id),
+          taskId: task.taskId,
+          title: task.title,
+          priority: task.priority,
+          dueDate: task.dueDate && !isNaN(new Date(task.dueDate).getTime()) ? new Date(task.dueDate).toISOString() : null,
+          nextFollowUpDate: nextFuDate && !isNaN(nextFuDate.getTime()) ? nextFuDate.toISOString() : null,
+        });
       }
       if (task.fuCount >= threshold) {
         escalatedTasks++;
-        if (escalatedItems.length < 5) {
-          escalatedItems.push({
-            _id: String(task._id),
-            taskId: task.taskId,
-            title: task.title,
-            followUpCount: task.fuCount,
-          });
-        }
+        escalatedItems.push({
+          _id: String(task._id),
+          taskId: task.taskId,
+          title: task.title,
+          priority: task.priority,
+          followUpCount: task.fuCount,
+        });
       }
     }
 

@@ -28,6 +28,17 @@ function TasksPageContent() {
   }, []);
 
   const searchString = searchParams.toString();
+  const openTaskId = searchParams.get('openTask');
+
+  const handleOpenTaskHandled = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('openTask')) return;
+    params.delete('openTask');
+    const nextQs = params.toString();
+    const nextUrl = nextQs ? `${window.location.pathname}?${nextQs}` : window.location.pathname;
+    window.history.replaceState(null, '', nextUrl);
+  }, []);
 
   useEffect(() => {
     if (!searchString) return;
@@ -100,6 +111,8 @@ function TasksPageContent() {
             onFiltersChange={handleTaskFiltersChange}
             refreshKey={refreshKey}
             onTotalCountChange={handleTotalCountChange}
+            openTaskId={openTaskId}
+            onOpenTaskHandled={handleOpenTaskHandled}
           />
         </section>
       </main>

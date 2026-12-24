@@ -30,6 +30,8 @@ interface TaskTableProps {
   mode?: 'tasks' | 'follow-ups';
   isDashboard?: boolean;
   onTotalCountChange?: (total: number | undefined, loading: boolean) => void;
+  openTaskId?: string | null;
+  onOpenTaskHandled?: () => void;
 }
 
 const SORT_COLUMNS: { key: string; label: string }[] = [
@@ -707,8 +709,8 @@ function getEmptyStateConfig({
   };
 }
 
-export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false, onTotalCountChange }: TaskTableProps) {
-  const { filtersHydrated, openNewTaskModal } = useTaskContext();
+export default function TaskTable({ filters, onFiltersChange, refreshKey, mode = 'tasks', isDashboard = false, onTotalCountChange, openTaskId, onOpenTaskHandled }: TaskTableProps) {
+  const { filtersHydrated, openNewTaskModal, retrySummary } = useTaskContext();
   const { tasks, pagination, loading, hasLoaded, error, errorKind, fetchTasks, deleteTask, deleteManyTasks } = useTasks();
   const hasUsableTaskData = hasLoaded || tasks.length > 0;
   const isInitialLoading = (!filtersHydrated || loading || !hasLoaded) && !hasUsableTaskData && !error;
@@ -729,6 +731,25 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   const [followUpTask, setFollowUpTask] = useState<Task | null>(null);
   const [quickFollowUpTask, setQuickFollowUpTask] = useState<Task | null>(null);
   const panelHydratedRef = useRef(false);
+  const handledOpenTaskRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!openTaskId) {
+      handledOpenTaskRef.current = null;
+      return;
+    }
+    if (!filtersHydrated || !hasLoaded || loading || handledOpenTaskRef.current === openTaskId) return;
+    if (filters.search !== openTaskId) return;
+
+    handledOpenTaskRef.current = openTaskId;
+    const match = tasks.find((t) => t.taskId === openTaskId || t._id === openTaskId);
+    if (match) {
+      setFollowUpTask(match);
+    } else {
+      showInfoToast(`Task ${openTaskId} could not be found or was deleted.`);
+    }
+    onOpenTaskHandled?.();
+  }, [openTaskId, filtersHydrated, hasLoaded, loading, filters.search, tasks, onOpenTaskHandled]);
 
   useEffect(() => {
     const saved = getSavedTaskPanel('table');
@@ -1629,6 +1650,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
           onSaved={(msg) => {
             setEditTask(null);
             fetchTasks({ ...filters, limit: tableLimit });
+            retrySummary();
             showToast(msg || 'Task updated successfully');
           }}
         />
@@ -1638,7 +1660,10 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
         <FollowUpPanel
           task={followUpTask}
           onClose={() => setFollowUpTask(null)}
-          onTaskUpdated={() => fetchTasks({ ...filters, limit: tableLimit }, true)}
+          onTaskUpdated={() => {
+            fetchTasks({ ...filters, limit: tableLimit }, true);
+            retrySummary();
+          }}
         />
       )}
 
@@ -1648,6 +1673,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
           onClose={() => setQuickFollowUpTask(null)}
           onAdded={() => {
             fetchTasks({ ...filters, limit: tableLimit }, true);
+            retrySummary();
             showToast('Follow-up note saved');
           }}
         />

@@ -124,3 +124,48 @@ test('getSummary returns 0 overdue and 0 escalated when no active tasks match', 
   assert.equal(jsonBody.overdueFollowUps, 0);
   assert.equal(jsonBody.escalatedTasks, 0);
 });
+
+test('getSummary returns priority and all qualifying items beyond 5 without truncation', async (t) => {
+  const pastDate = new Date(Date.now() - 48 * 3600 * 1000);
+  const mockActiveTasks = Array.from({ length: 7 }, (_, i) => ({
+    _id: `id-${i + 1}`,
+    taskId: `TK-010${i + 1}`,
+    title: `Bulk Alert Task ${i + 1}`,
+    priority: i % 2 === 0 ? 'High' : 'Medium',
+    dueDate: pastDate,
+    fuCount: i < 6 ? 3 : 1,
+    lastFu: { nextFollowUpDate: pastDate },
+  }));
+
+  let aggCalls = 0;
+  t.mock.method(Task, 'aggregate', async () => {
+    aggCalls++;
+    if (aggCalls === 1) return [{ _id: 'Pending', count: 7 }];
+    return mockActiveTasks;
+  });
+  t.mock.method(EscalationSettings, 'findOne', () => ({
+    lean: async () => ({ threshold: 3 }),
+  }) as unknown as ReturnType<typeof EscalationSettings.findOne>);
+
+  let jsonBody: Record<string, unknown> = {};
+  const req = { query: {} } as unknown as Request;
+  const res = {
+    json: (body: Record<string, unknown>) => {
+      jsonBody = body;
+      return res;
+    },
+  } as unknown as Response;
+
+  await getSummary(req, res, (err) => {
+    if (err) throw err;
+  });
+
+  assert.equal(jsonBody.overdueFollowUps, 7);
+  assert.equal(jsonBody.escalatedTasks, 6);
+  const overdueItems = jsonBody.overdueItems as Array<{ taskId: string; priority?: string }>;
+  const escalatedItems = jsonBody.escalatedItems as Array<{ taskId: string; priority?: string }>;
+  assert.equal(overdueItems.length, 7);
+  assert.equal(escalatedItems.length, 6);
+  assert.equal(overdueItems[0].priority, 'High');
+  assert.equal(escalatedItems[1].priority, 'Medium');
+});

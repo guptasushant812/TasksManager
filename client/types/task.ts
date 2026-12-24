@@ -46,6 +46,7 @@ export interface OverdueTaskPreview {
   _id: string;
   taskId: string;
   title: string;
+  priority?: Priority;
   dueDate: string | null;
   nextFollowUpDate: string | null;
 }
@@ -54,6 +55,7 @@ export interface EscalatedTaskPreview {
   _id: string;
   taskId: string;
   title: string;
+  priority?: Priority;
   followUpCount: number;
 }
 
