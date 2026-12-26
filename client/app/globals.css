@@ -3743,8 +3743,8 @@ html:not(.dark) .label {
 /* Secondary metrics container & cards */
 .summary-secondary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: clamp(12px, 2cqi, 16px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: clamp(10px, 1.8cqi, 16px);
   width: 100%;
 }
 
@@ -3752,16 +3752,92 @@ html:not(.dark) .label {
   background: var(--bg-surface);
   border: var(--border-width-layout) solid var(--border);
   border-radius: var(--radius-lg);
-  padding: clamp(14px, 2.2cqi, 20px);
+  padding: clamp(12px, 2cqi, 20px);
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: clamp(10px, 1.6cqi, 14px);
   box-shadow: var(--box-shadow-brutalist);
   cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
   transition: transform var(--duration-fast) var(--ease-smooth),
     box-shadow var(--duration-fast) var(--ease-smooth);
+}
+
+.summary-action-card-main {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.6cqi, 12px);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.summary-action-card-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.summary-action-card-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.summary-action-card-label {
+  font-size: clamp(12.5px, 1.5cqi, 13.5px);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.summary-action-card-subtitle {
+  font-size: clamp(10.5px, 1.2cqi, 11.5px);
+  font-weight: 500;
+  margin-top: 2px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+.summary-action-card-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.summary-action-card-count {
+  font-size: clamp(22px, 3cqi, 28px);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  display: inline-block;
+  transition: box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .summary-action-card,
+  .summary-action-card-icon,
+  .summary-status-dot {
+    transition: none !important;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -3788,6 +3864,18 @@ html:not(.dark) .label {
 @container summary-metrics (max-width: 520px) {
   .summary-cards-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@container summary-metrics (max-width: 560px) {
+  .summary-secondary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container summary-metrics (min-width: 561px) {
+  .summary-secondary-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 

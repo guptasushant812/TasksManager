@@ -239,52 +239,51 @@ export default function SummaryCards({
                   boxShadow: isActive ? `0 0 0 1px ${colorVar}` : undefined,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                  <div style={{
-                    width: 36,
-                    height: 36,
-                    flexShrink: 0,
-                    borderRadius: '10px',
-                    background: isActive ? colorVar : hasItems ? bgVar : 'var(--bg-hover)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: isActive ? '#fff' : hasItems ? colorVar : 'var(--text-muted)',
-                    transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
-                  }}>
+                <div className="summary-action-card-main">
+                  <div
+                    className="summary-action-card-icon"
+                    style={{
+                      background: isActive ? colorVar : hasItems ? bgVar : 'var(--bg-hover)',
+                      color: isActive ? '#fff' : hasItems ? colorVar : 'var(--text-muted)',
+                    }}
+                  >
                     <Icon style={{ width: 17, height: 17 }} />
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <div className="summary-action-card-text">
+                    <div className="summary-action-card-label">
                       {label}
                     </div>
-                    <div style={{ fontSize: 11, fontWeight: 500, color: (isActive || hasItems) ? colorVar : 'var(--text-muted)', marginTop: 2 }}>
+                    <div
+                      className="summary-action-card-subtitle"
+                      style={{ color: (isActive || hasItems) ? colorVar : 'var(--text-muted)' }}
+                    >
                       {showSkeleton ? 'Loading metrics...' : showError ? 'Unavailable' : getSubtitle(isActive, count)}
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                <div className="summary-action-card-right">
                   {showSkeleton ? (
                     <div className="skeleton" style={{ height: 30, width: 36, borderRadius: 'var(--radius-sm)' }} />
                   ) : showError ? (
-                    <span style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                    <span className="summary-action-card-count" style={{ color: 'var(--text-muted)' }}>
                       —
                     </span>
                   ) : (
-                    <span style={{ fontSize: 26, fontWeight: 800, color: (isActive || hasItems) ? colorVar : 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                    <span
+                      className="summary-action-card-count"
+                      style={{ color: (isActive || hasItems) ? colorVar : 'var(--text-muted)' }}
+                    >
                       {count}
                     </span>
                   )}
-                  {isActive && (
-                    <div style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
+                  <span
+                    className="summary-status-dot"
+                    aria-hidden="true"
+                    style={{
                       background: colorVar,
-                      boxShadow: `0 0 6px ${colorVar}`,
-                    }} />
-                  )}
+                      boxShadow: `0 0 8px ${colorVar}`,
+                    }}
+                  />
                 </div>
               </div>
             );
