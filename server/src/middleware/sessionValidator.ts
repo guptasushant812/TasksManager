@@ -117,9 +117,14 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
     return next();
   }
 
+  const hasAttachmentToken =
+    req.path.startsWith('/f/') &&
+    typeof req.query?.token === 'string' &&
+    req.query.token.trim().length > 0;
+
   const isOwnerAuthExempt =
     req.path === '/health' ||
-    req.path.startsWith('/f/') ||
+    hasAttachmentToken ||
     req.path === '/settings/verify-password' ||
     req.path === '/settings/password-status' ||
     req.path === '/settings/session/lock';

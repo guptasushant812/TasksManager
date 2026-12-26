@@ -14,11 +14,13 @@ import sharingRoutes from './routes/sharing';
 import followUpRoutes from './routes/followUps';
 import attachmentRoutes from './routes/attachments';
 import escalationRoutes from './routes/escalations';
+import notificationRoutes from './routes/notifications';
 import { downloadAttachment } from './controllers/attachmentController';
 import { errorHandler } from './middleware/errorHandler';
 import { sessionValidator } from './middleware/sessionValidator';
 import { getCachedPasswordInfo } from './controllers/settingsController';
 import { syncSharingIndexes } from './services/shareAccessService';
+import { runSecurityRetentionCleanup } from './services/securityIncidentService';
 import { isOriginAllowed } from './utils/security';
 
 const app = express();
@@ -70,6 +72,7 @@ app.use('/api/summary', summaryRoutes);
 app.use('/api/export', exportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/escalations', escalationRoutes);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api/sharing', sharingRoutes);
 app.use('/api/public', publicRoutes);
 app.get('/api/f/:id/:filename?', downloadAttachment);
@@ -88,6 +91,13 @@ app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`🚀  Server running on http://localhost:${PORT}`);
+  // Schedule periodic security retention cleanup (every 12 hours)
+  setTimeout(() => {
+    void runSecurityRetentionCleanup().catch(() => {});
+  }, 30_000).unref();
+  setInterval(() => {
+    void runSecurityRetentionCleanup().catch(() => {});
+  }, 12 * 60 * 60 * 1000).unref();
   connectDB()
     .then(async () => {
       await getCachedPasswordInfo();

@@ -6,6 +6,7 @@ import { applyTaskSpecialFilters } from '../utils/applyTaskSpecialFilters';
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
 import FollowUpAttachment from '../models/FollowUpAttachment';
+import { createScopedAttachmentToken } from './attachmentController';
 
 function createZipArchive(options: any = { zlib: { level: 9 } }) {
   const archiverModule = require('archiver');
@@ -681,7 +682,8 @@ function generatePdfBuffer(
             if (fLegacyAtts.length > 0) {
               fLegacyAtts.forEach((att: any) => {
                 const filename = att.originalName || 'Attachment';
-                const url = baseUrl ? `${baseUrl}/api/f/${att._id}/${encodeURIComponent(filename)}` : '#';
+                const tokenQs = att.scopedToken ? `?token=${encodeURIComponent(att.scopedToken)}` : '';
+                const url = baseUrl ? `${baseUrl}/api/f/${att._id}/${encodeURIComponent(filename)}${tokenQs}` : '#';
                 attLinks.push({ name: filename, url });
               });
             }
@@ -1022,7 +1024,8 @@ async function generateExcelBuffer(
       if (fLegacyAtts.length > 0) {
         fLegacyAtts.forEach((att: any) => {
           const filename = att.originalName || 'File';
-          const url = baseUrl ? `${baseUrl}/api/f/${att._id}/${encodeURIComponent(filename)}` : '#';
+          const tokenQs = att.scopedToken ? `?token=${encodeURIComponent(att.scopedToken)}` : '';
+          const url = baseUrl ? `${baseUrl}/api/f/${att._id}/${encodeURIComponent(filename)}${tokenQs}` : '#';
           attLinks.push({ name: filename, url });
         });
       }
@@ -1133,6 +1136,15 @@ export async function exportPdf(req: Request, res: Response, next: NextFunction)
       .lean();
     const followUpIds = allFollowUps.map(fu => fu._id);
     const legacyAttachments = await FollowUpAttachment.find({ followUpId: { $in: followUpIds } }, { data: 0 }).lean();
+    for (const att of legacyAttachments as any[]) {
+      const { rawToken } = await createScopedAttachmentToken({
+        attachmentId: att._id,
+        taskId: att.taskId || null,
+        filename: att.originalName || 'Attachment',
+        source: 'pdf_export',
+      });
+      att.scopedToken = rawToken;
+    }
 
     const reportTitle = getReportTitle(req.query, tasks);
     const reportFileName = getReportFileName(reportTitle, 'pdf');
@@ -1182,6 +1194,15 @@ export async function exportExcel(req: Request, res: Response, next: NextFunctio
       .lean();
     const followUpIds = allFollowUps.map(fu => fu._id);
     const legacyAttachments = await FollowUpAttachment.find({ followUpId: { $in: followUpIds } }, { data: 0 }).lean();
+    for (const att of legacyAttachments as any[]) {
+      const { rawToken } = await createScopedAttachmentToken({
+        attachmentId: att._id,
+        taskId: att.taskId || null,
+        filename: att.originalName || 'File',
+        source: 'excel_export',
+      });
+      att.scopedToken = rawToken;
+    }
 
     const reportTitle = getReportTitle(req.query, tasks);
     const reportFileName = getReportFileName(reportTitle, 'xlsx');

@@ -258,7 +258,15 @@ function getShareMasterKey(): Buffer {
   return cachedDevSecret;
 }
 
-function deriveShareSubkey(purpose: 'pin-hmac' | 'share-token-hmac' | 'share-token-enc' | 'shared-session-hmac'): Buffer {
+function deriveShareSubkey(
+  purpose:
+    | 'pin-hmac'
+    | 'share-token-hmac'
+    | 'share-token-enc'
+    | 'shared-session-hmac'
+    | 'visitor-id-hmac'
+    | 'attachment-token-hmac'
+): Buffer {
   return crypto.createHmac('sha256', getShareMasterKey()).update(purpose, 'utf8').digest();
 }
 
@@ -359,4 +367,22 @@ export function maskTokenPreview(rawToken: string): string {
 export function hashSharedSessionToken(rawSessionToken: string): string {
   const subkey = deriveShareSubkey('shared-session-hmac');
   return crypto.createHmac('sha256', subkey).update(rawSessionToken.trim(), 'utf8').digest('hex');
+}
+
+export function generateVisitorId(): string {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+export function hashVisitorId(rawVisitorId: string): string {
+  const subkey = deriveShareSubkey('visitor-id-hmac');
+  return crypto.createHmac('sha256', subkey).update(rawVisitorId.trim(), 'utf8').digest('hex');
+}
+
+export function generateAttachmentAccessToken(): string {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+export function hashAttachmentAccessToken(rawToken: string): string {
+  const subkey = deriveShareSubkey('attachment-token-hmac');
+  return crypto.createHmac('sha256', subkey).update(rawToken.trim(), 'utf8').digest('hex');
 }
