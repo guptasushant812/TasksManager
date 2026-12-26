@@ -9,6 +9,12 @@ import {
   NotificationPreferences,
 } from '@/lib/notifications';
 import {
+  initAudioOnUserGesture,
+  playNotificationTone,
+} from '@/lib/notificationSound';
+import { getLocalNotificationPreferences, subscribeToAccountPreferences } from '@/lib/accountSync';
+import { useNotifications } from '@/hooks/useNotifications';
+import {
   Bell,
   Plus,
   Share2,
@@ -56,73 +62,57 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
     retrySummary,
   } = taskContext;
 
-  // Sync notification preferences from settings
+  // Sync notification preferences from settings and initialize audio unlock
   useEffect(() => {
+    initAudioOnUserGesture();
     const loadPreferences = () => {
-      try {
-        const saved = localStorage.getItem('notificationPreferences');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          setNotifPreferences(prev => ({ ...prev, ...parsed }));
-        }
-      } catch {}
+      setNotifPreferences(getLocalNotificationPreferences());
     };
 
     loadPreferences();
-
-    const handleExternalChange = () => {
-      setTimeout(loadPreferences, 0);
-    };
-
-    window.addEventListener('storage', handleExternalChange);
-    window.addEventListener('notificationPreferencesChanged', handleExternalChange);
-    return () => {
-      window.removeEventListener('storage', handleExternalChange);
-      window.removeEventListener('notificationPreferencesChanged', handleExternalChange);
-    };
+    return subscribeToAccountPreferences(loadPreferences);
   }, []);
 
   const notificationFeed = buildNotificationFeed(summary, notifPreferences);
-  const activeAlertsCount = notificationFeed.totalUniqueCount;
+  const {
+    data: backendNotifications,
+    hasBackendData,
+    loading: notifBackendLoading,
+    fetchNotifications,
+    markAsRead,
+    markAllAsRead,
+    dismissNotification,
+    clearAllNotifications,
+  } = useNotifications(notifPreferences, { filter: 'all', page: 1, limit: 5, enabled: true });
+
+  const activeAlertsCount = hasBackendData
+    ? (backendNotifications?.unreadCount ?? 0)
+    : notificationFeed.totalUniqueCount;
   const overdueCount = notificationFeed.overdueTotal;
   const escalatedCount = notificationFeed.escalatedTotal;
   const showOverdue = notifPreferences.overdueAlerts && overdueCount > 0;
   const showEscalated = notifPreferences.escalationAlerts && escalatedCount > 0;
 
-  // Play audio cue if enabled in settings
-  const playChime = useCallback((type: 'alert' | 'clear') => {
+  useEffect(() => {
+    if (summaryHasLoaded) {
+      void fetchNotifications(true);
+    }
+  }, [summary, summaryHasLoaded, fetchNotifications]);
+
+  const playChime = useCallback((fromUserGesture = false) => {
     if (!notifPreferences.soundAlerts || typeof window === 'undefined') return;
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      if (type === 'alert') {
-        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-      } else {
-        osc.frequency.setValueAtTime(523.25, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(659.25, ctx.currentTime + 0.12);
-      }
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.18);
-    } catch {}
-  }, [notifPreferences.soundAlerts]);
+    void playNotificationTone(notifPreferences.soundTone || 'chime', { fromUserGesture });
+  }, [notifPreferences.soundAlerts, notifPreferences.soundTone]);
 
   const toggleNotifOpen = () => {
     const nextState = !notifOpen;
     setNotifOpen(nextState);
     if (nextState) {
-      playChime(activeAlertsCount > 0 ? 'alert' : 'clear');
+      playChime(true);
     }
   };
 
-  // Use device notification tone when permitted, otherwise fall back to Web Audio chime
+  // Use device notification when permitted; play selected audio tone when soundAlerts is enabled
   useEffect(() => {
     if (prevAlertsCountRef.current === null) {
       prevAlertsCountRef.current = activeAlertsCount;
@@ -153,7 +143,7 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
       }
 
       if (!sentDeviceNotification) {
-        playChime('alert');
+        playChime(false);
       }
     }
     prevAlertsCountRef.current = activeAlertsCount;
@@ -241,14 +231,23 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
               {showNotifDropdown && (
                 <NotificationCenter
                   feed={notificationFeed}
+                  backendData={backendNotifications}
+                  hasBackendData={hasBackendData}
                   preferences={notifPreferences}
-                  loading={summaryLoading}
+                  loading={summaryLoading || notifBackendLoading}
                   hasLoaded={summaryHasLoaded}
                   error={summaryError}
                   errorKind={summaryErrorKind}
                   isClosing={notifClosing}
                   onClose={() => setNotifOpen(false)}
-                  onRetry={retrySummary}
+                  onRetry={() => {
+                    retrySummary();
+                    void fetchNotifications(false);
+                  }}
+                  onMarkRead={(id) => void markAsRead(id)}
+                  onMarkAllRead={markAllAsRead}
+                  onDismiss={dismissNotification}
+                  onClearAll={clearAllNotifications}
                 />
               )}
             </div>

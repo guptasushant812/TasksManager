@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -13,6 +15,7 @@ import {
   Info,
   RefreshCw,
   Sliders,
+  Trash2,
   X,
 } from 'lucide-react';
 import { ApiErrorKind } from '@/lib/api';
@@ -24,11 +27,14 @@ import {
   UnifiedNotificationItem,
   formatCompactISTDate,
 } from '@/lib/notifications';
+import { NotificationItem, NotificationsResponse } from '@/hooks/useNotifications';
 
 const PREVIEW_LIMIT = 2;
 
 interface NotificationCenterProps {
   feed: NotificationFeedModel;
+  backendData?: NotificationsResponse | null;
+  hasBackendData?: boolean;
   preferences: NotificationPreferences;
   loading: boolean;
   hasLoaded: boolean;
@@ -37,6 +43,10 @@ interface NotificationCenterProps {
   isClosing: boolean;
   onClose: () => void;
   onRetry: () => void;
+  onMarkRead?: (taskId: string) => void;
+  onMarkAllRead?: () => Promise<void>;
+  onDismiss?: (taskId: string, signature: string) => Promise<void>;
+  onClearAll?: () => Promise<void>;
 }
 
 function getGroupIcon(groupId: NotificationGroupId) {
@@ -150,8 +160,129 @@ function NotificationGroupBlock({
   );
 }
 
+function BackendPreviewRow({
+  item,
+  onSelect,
+  onMarkRead,
+  onDismiss,
+}: {
+  item: NotificationItem;
+  onSelect: () => void;
+  onMarkRead?: () => void;
+  onDismiss?: () => void;
+}) {
+  const nextFuLabel = formatCompactISTDate(item.nextFollowUpDate);
+  const dueLabel = formatCompactISTDate(item.dueDate);
+  const dateLabel = nextFuLabel ? `Next FU ${nextFuLabel}` : dueLabel ? `Due ${dueLabel}` : null;
+
+  return (
+    <div
+      className="header-notif-task-row"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        background: item.isRead ? 'transparent' : 'rgba(99, 102, 241, 0.06)',
+      }}
+    >
+      <Link
+        href={getTaskHref(item.taskId)}
+        onClick={onSelect}
+        style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1, minWidth: 0, textDecoration: 'none' }}
+        title={item.title}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: '50%',
+            marginTop: 5,
+            flexShrink: 0,
+            background: item.isRead ? 'transparent' : 'var(--accent)',
+            border: item.isRead ? '1px solid var(--border)' : 'none',
+          }}
+        />
+        <div className="header-notif-task-main">
+          <div className="header-notif-task-top">
+            <span className="header-notif-task-id">{item.taskId}</span>
+            <span
+              className="header-notif-task-title"
+              style={{ fontWeight: item.isRead ? 500 : 700 }}
+            >
+              {item.title}
+            </span>
+          </div>
+          <div className="header-notif-task-meta">
+            {item.reasons.includes('overdue') && (
+              <span className="header-notif-reason-pill is-overdue">Overdue</span>
+            )}
+            {item.reasons.includes('escalated') && (
+              <span className="header-notif-reason-pill is-escalated">
+                Escalated · {item.followUpCount} FUs
+              </span>
+            )}
+            {dateLabel && <span className="header-notif-date-label">{dateLabel}</span>}
+          </div>
+        </div>
+      </Link>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+        {!item.isRead && onMarkRead && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onMarkRead();
+            }}
+            aria-label={`Mark ${item.taskId} as read`}
+            title="Mark as read"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              padding: 4,
+              borderRadius: 4,
+              display: 'flex',
+              alignItems: 'center',
+            }}
+          >
+            <Check size={13} />
+          </button>
+        )}
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss();
+            }}
+            aria-label={`Dismiss ${item.taskId}`}
+            title="Dismiss"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              padding: 4,
+              borderRadius: 4,
+              display: 'flex',
+              alignItems: 'center',
+            }}
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function NotificationCenter({
   feed,
+  backendData,
+  hasBackendData = false,
   preferences,
   loading,
   hasLoaded,
@@ -159,12 +290,18 @@ export default function NotificationCenter({
   isClosing,
   onClose,
   onRetry,
+  onMarkRead,
+  onMarkAllRead,
+  onDismiss,
+  onClearAll,
 }: NotificationCenterProps) {
   const [expandedGroups, setExpandedGroups] = useState<Record<NotificationGroupId, boolean>>({
     combined: false,
     overdue: false,
     escalated: false,
   });
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const toggleGroup = (id: NotificationGroupId) => {
     setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -177,6 +314,21 @@ export default function NotificationCenter({
       : !preferences.overdueAlerts
         ? 'Overdue alerts are muted in Settings.'
         : 'Escalation alerts are muted in Settings.';
+
+  const backendItems = backendData?.items || [];
+  const totalBadgeCount = hasBackendData ? (backendData?.unreadCount ?? 0) : feed.totalUniqueCount;
+  const totalBackendCount = backendData?.totalCount ?? 0;
+
+  const handleConfirmClearAll = async () => {
+    if (!onClearAll || clearing) return;
+    setClearing(true);
+    try {
+      await onClearAll();
+      setConfirmClear(false);
+    } finally {
+      setClearing(false);
+    }
+  };
 
   return (
     <div
@@ -191,9 +343,9 @@ export default function NotificationCenter({
           <h2 className="header-notif-title">Notification Center</h2>
         </div>
         <div className="header-notif-header-actions">
-          {feed.totalUniqueCount > 0 ? (
+          {totalBadgeCount > 0 ? (
             <span className="header-notif-status-badge is-alert">
-              {feed.totalUniqueCount} Alert{feed.totalUniqueCount === 1 ? '' : 's'}
+              {totalBadgeCount} {hasBackendData ? 'Unread' : `Alert${totalBadgeCount === 1 ? '' : 's'}`}
             </span>
           ) : (
             <span className="header-notif-status-badge is-clear">All clear</span>
@@ -210,14 +362,131 @@ export default function NotificationCenter({
         </div>
       </div>
 
+      {hasBackendData && totalBackendCount > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '6px 14px',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-elevated)',
+            fontSize: 11.5,
+          }}
+        >
+          <span style={{ color: 'var(--text-muted)' }}>
+            Showing {Math.min(5, backendItems.length)} of {totalBackendCount}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {totalBadgeCount > 0 && onMarkAllRead && (
+              <button
+                type="button"
+                onClick={() => void onMarkAllRead()}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: 'var(--accent)',
+                  cursor: 'pointer',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <CheckCheck size={12} />
+                Mark all read
+              </button>
+            )}
+            {onClearAll && !confirmClear && (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Trash2 size={11} />
+                Clear all
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {confirmClear && (
+        <div
+          style={{
+            padding: '10px 14px',
+            background: 'rgba(239, 68, 68, 0.08)',
+            borderBottom: '1px solid rgba(239, 68, 68, 0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            fontSize: 12,
+          }}
+        >
+          <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
+            Clear all {totalBackendCount} notifications?
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setConfirmClear(false)}
+              disabled={clearing}
+              style={{
+                padding: '3px 8px',
+                fontSize: 11,
+                borderRadius: 4,
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmClearAll()}
+              disabled={clearing}
+              style={{
+                padding: '3px 8px',
+                fontSize: 11,
+                borderRadius: 4,
+                border: 'none',
+                background: 'var(--high)',
+                color: '#fff',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {clearing ? 'Clearing…' : 'Confirm'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="header-notif-list">
-        {loading && !hasLoaded ? (
+        {loading && !hasLoaded && !hasBackendData ? (
           <div className="header-notif-state" role="status" aria-live="polite">
             <RefreshCw size={18} className="animate-spin header-notif-state-icon" aria-hidden="true" />
             <span className="header-notif-empty-title">Checking alerts...</span>
             <span className="header-notif-empty-desc">Loading overdue and escalated tasks.</span>
           </div>
-        ) : error && !hasLoaded ? (
+        ) : error && !hasLoaded && !hasBackendData ? (
           <div className="header-notif-state is-error" role="alert">
             <AlertTriangle size={18} className="header-notif-state-icon is-error" aria-hidden="true" />
             <span className="header-notif-empty-title">Couldn&apos;t load alerts</span>
@@ -227,6 +496,31 @@ export default function NotificationCenter({
               <span>Retry</span>
             </button>
           </div>
+        ) : hasBackendData ? (
+          backendItems.length > 0 ? (
+            <div className="header-notif-group-items" style={{ padding: '4px 0' }}>
+              {backendItems.slice(0, 5).map((item) => (
+                <BackendPreviewRow
+                  key={item._id}
+                  item={item}
+                  onSelect={() => {
+                    if (!item.isRead) onMarkRead?.(item._id);
+                    onClose();
+                  }}
+                  onMarkRead={!item.isRead ? () => onMarkRead?.(item._id) : undefined}
+                  onDismiss={() => void onDismiss?.(item._id, item.signature)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="header-notif-empty">
+              <CheckCircle2 className="header-notif-empty-icon" aria-hidden="true" />
+              <span className="header-notif-empty-title">All tasks &amp; follow-ups on track</span>
+              <span className="header-notif-empty-desc">
+                No active overdue or escalated notifications.
+              </span>
+            </div>
+          )
         ) : feed.groups.length > 0 ? (
           <>
             {error && hasLoaded && (
@@ -265,25 +559,36 @@ export default function NotificationCenter({
 
       <div className="header-notif-footer">
         <Link
-          href="/settings?tab=notifications"
+          href="/notifications"
           onClick={onClose}
           className="header-notif-settings-link"
-          title="Configure Notification Preferences in Settings"
+          style={{ fontWeight: 700, color: 'var(--accent)' }}
         >
-          <Sliders size={12} aria-hidden="true" />
-          <span>Notification settings</span>
+          <span>View All Notifications</span>
+          <ArrowRight size={12} aria-hidden="true" />
         </Link>
-        <button
-          type="button"
-          className="header-notif-refresh-btn"
-          onClick={onRetry}
-          disabled={loading}
-          title="Refresh alerts"
-          aria-label="Refresh alerts"
-        >
-          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-          <span>{loading ? 'Syncing' : 'Refresh'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Link
+            href="/settings?tab=notifications"
+            onClick={onClose}
+            className="header-notif-settings-link"
+            title="Configure Notification Preferences in Settings"
+            aria-label="Notification settings"
+          >
+            <Sliders size={12} aria-hidden="true" />
+          </Link>
+          <button
+            type="button"
+            className="header-notif-refresh-btn"
+            onClick={onRetry}
+            disabled={loading}
+            title="Refresh alerts"
+            aria-label="Refresh alerts"
+          >
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>{loading ? 'Syncing' : 'Refresh'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );
