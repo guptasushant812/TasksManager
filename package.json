@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "clean:ports": "npx kill-port 3000 4000",
-    "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\" --names \"server,client\" --prefix-colors \"cyan,magenta\"",
+    "dev": "concurrently \"npm run dev --prefix server\" \"node scripts/dev-client.mjs\" --names \"server,client\" --prefix-colors \"cyan,magenta\"",
     "install:all": "npm install --prefix client && npm install --prefix server",
     "seed": "npm run seed --prefix server",
     "build": "npm run build --prefix client && npm run build --prefix server",
