@@ -8,10 +8,16 @@ import { parseCookies } from '../middleware/sessionValidator';
 import { parseClientInfo } from '../utils/deviceParser';
 import {
   generateSessionToken,
+  generateVisitorId,
   getSessionCookieOptions,
   hashPublicToken,
   hashSharedSessionToken,
+  hashVisitorId,
 } from '../utils/security';
+import {
+  isIdentityBlocked,
+  recordSecurityIncident,
+} from '../services/securityIncidentService';
 import {
   WORKSPACE_RESOURCE_KEY,
   ensurePublicShareLink,
@@ -22,8 +28,36 @@ import {
 } from '../services/shareAccessService';
 
 export const PUBLIC_SESSION_COOKIE = 'tasksmanager_public_session';
+export const PUBLIC_VISITOR_COOKIE = 'tasksmanager_visitor_id';
 const PUBLIC_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const VISITOR_COOKIE_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 const SESSION_CLEANUP_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+
+const visitorSessionLocks = new Map<string, Promise<void>>();
+
+async function withVisitorLock(key: string, fn: () => Promise<void>): Promise<void> {
+  const prev = visitorSessionLocks.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  visitorSessionLocks.set(key, next);
+  try {
+    await next;
+  } finally {
+    if (visitorSessionLocks.get(key) === next) {
+      visitorSessionLocks.delete(key);
+    }
+  }
+}
+
+function ensureVisitorIdHash(req: Request, res: Response): string {
+  const cookies = parseCookies(req.headers.cookie);
+  const existing = cookies[PUBLIC_VISITOR_COOKIE];
+  if (existing && typeof existing === 'string' && existing.trim().length >= 16) {
+    return hashVisitorId(existing);
+  }
+  const fresh = generateVisitorId();
+  res.cookie(PUBLIC_VISITOR_COOKIE, fresh, getSessionCookieOptions(VISITOR_COOKIE_MAX_AGE_MS));
+  return hashVisitorId(fresh);
+}
 
 interface PublicLinkValidationSuccess {
   ok: true;
@@ -217,99 +251,137 @@ async function ensurePublicVisitorSession(
   forceRotate: boolean,
   temporaryLink?: ITemporaryShareLink
 ): Promise<void> {
-  const cookies = parseCookies(req.headers.cookie);
-  const existingCookie = cookies[PUBLIC_SESSION_COOKIE];
+  const visitorIdHash = ensureVisitorIdHash(req, res);
+  const linkScopeKey = `${visitorIdHash}:${temporaryLink ? String(temporaryLink._id) : String(publicLink._id)}`;
 
-  if (!forceRotate && existingCookie) {
-    const existingHash = hashSharedSessionToken(existingCookie);
-    const existingSession = await SharedSession.findOne({
-      sessionTokenHash: existingHash,
+  await withVisitorLock(linkScopeKey, async () => {
+    const cookies = parseCookies(req.headers.cookie);
+    const existingCookie = cookies[PUBLIC_SESSION_COOKIE];
+    const linkFilter = temporaryLink
+      ? { temporaryLinkId: temporaryLink._id }
+      : { publicLinkId: publicLink._id, tokenVersion: publicLink.tokenVersion };
+
+    if (!forceRotate && existingCookie) {
+      const existingHash = hashSharedSessionToken(existingCookie);
+      const existingSession = await SharedSession.findOne({
+        sessionTokenHash: existingHash,
+        accessMethod: 'public_link',
+        ...linkFilter,
+        status: 'active',
+      });
+
+      if (existingSession && new Date(existingSession.expiresAt).getTime() > now.getTime()) {
+        if (now.getTime() - new Date(existingSession.lastActiveAt).getTime() > 12_000) {
+          existingSession.lastActiveAt = now;
+          await existingSession.save().catch(() => {});
+        }
+        return;
+      }
+    }
+
+    // Deduplicate: if this same browser (visitorIdHash) already has an active session for this link,
+    // reuse it without overwriting another tab's active session cookie unless the cookie is missing.
+    if (!forceRotate) {
+      const existingVisitorSession = await SharedSession.findOne({
+        visitorIdHash,
+        accessMethod: 'public_link',
+        ...linkFilter,
+        status: 'active',
+        expiresAt: { $gt: now },
+      }).sort({ createdAt: -1 });
+
+      if (existingVisitorSession) {
+        if (now.getTime() - new Date(existingVisitorSession.lastActiveAt).getTime() > 12_000) {
+          existingVisitorSession.lastActiveAt = now;
+          await existingVisitorSession.save().catch(() => {});
+        }
+        if (existingCookie) {
+          // If the browser sent a cookie that didn't match (e.g. rotated/stale), sync it only if session is > 5s old
+          if (now.getTime() - new Date(existingVisitorSession.createdAt).getTime() >= 5000) {
+            const refreshedToken = generateSessionToken();
+            existingVisitorSession.sessionTokenHash = hashSharedSessionToken(refreshedToken);
+            await existingVisitorSession.save().catch(() => {});
+            const cookieMaxAge = Math.max(1000, new Date(existingVisitorSession.expiresAt).getTime() - now.getTime());
+            res.cookie(PUBLIC_SESSION_COOKIE, refreshedToken, getSessionCookieOptions(cookieMaxAge));
+          }
+        }
+        return;
+      }
+    }
+
+    if (existingCookie) {
+      await SharedSession.updateOne(
+        { sessionTokenHash: hashSharedSessionToken(existingCookie), status: 'active' },
+        { $set: { status: 'revoked', revokedAt: now, loggedOutAt: now, revokedReason: 'Replaced by new public link session' } }
+      ).catch(() => {});
+    }
+
+    const clientInfo = parseClientInfo(req);
+    let sessionExpiresAt = new Date(now.getTime() + PUBLIC_SESSION_MAX_AGE_MS);
+    const effectiveExpiry = temporaryLink?.expiresAt ?? (publicLink.mode === 'temporary' ? publicLink.expiresAt : null);
+    if (effectiveExpiry) {
+      const linkExpiry = new Date(effectiveExpiry);
+      if (linkExpiry.getTime() < sessionExpiresAt.getTime()) {
+        sessionExpiresAt = linkExpiry;
+      }
+    }
+
+    const rawSessionToken = generateSessionToken();
+    const createdSession = await SharedSession.create({
+      sessionTokenHash: hashSharedSessionToken(rawSessionToken),
       accessMethod: 'public_link',
-      ...(temporaryLink
-        ? { temporaryLinkId: temporaryLink._id }
-        : { publicLinkId: publicLink._id, tokenVersion: publicLink.tokenVersion }),
+      resourceKey: WORKSPACE_RESOURCE_KEY,
+      publicLinkId: temporaryLink ? null : publicLink._id,
+      temporaryLinkId: temporaryLink ? temporaryLink._id : null,
+      tokenVersion: temporaryLink ? null : publicLink.tokenVersion,
+      visitorIdHash,
+      ipAddress: maskIpAddress(clientInfo.ipAddress),
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
+      browser: clientInfo.browser,
+      browserVersion: clientInfo.browserVersion,
+      os: clientInfo.os,
+      osVersion: clientInfo.osVersion,
+      device: clientInfo.device,
+      location: clientInfo.location,
+      isRemembered: false,
       status: 'active',
+      firstLoginAt: now,
+      expiresAt: sessionExpiresAt,
+      lastActiveAt: now,
     });
 
-    if (existingSession && new Date(existingSession.expiresAt).getTime() > now.getTime()) {
-      if (now.getTime() - new Date(existingSession.lastActiveAt).getTime() > 60_000) {
-        existingSession.lastActiveAt = now;
-        await existingSession.save().catch(() => {});
-      }
-      return;
+    if (temporaryLink) {
+      await TemporaryShareLink.updateOne(
+        { _id: temporaryLink._id },
+        { $inc: { visitCount: 1 }, $set: { lastAccessedAt: now } }
+      ).catch(() => {});
     }
-  }
 
-  if (existingCookie) {
-    await SharedSession.updateOne(
-      { sessionTokenHash: hashSharedSessionToken(existingCookie), status: 'active' },
-      { $set: { status: 'revoked', revokedAt: now, loggedOutAt: now, revokedReason: 'Replaced by new public link session' } }
-    ).catch(() => {});
-  }
+    const cookieMaxAge = Math.max(1000, sessionExpiresAt.getTime() - now.getTime());
+    res.cookie(PUBLIC_SESSION_COOKIE, rawSessionToken, getSessionCookieOptions(cookieMaxAge));
 
-  const clientInfo = parseClientInfo(req);
-  let sessionExpiresAt = new Date(now.getTime() + PUBLIC_SESSION_MAX_AGE_MS);
-  const effectiveExpiry = temporaryLink?.expiresAt ?? (publicLink.mode === 'temporary' ? publicLink.expiresAt : null);
-  if (effectiveExpiry) {
-    const linkExpiry = new Date(effectiveExpiry);
-    if (linkExpiry.getTime() < sessionExpiresAt.getTime()) {
-      sessionExpiresAt = linkExpiry;
-    }
-  }
+    await recordShareAudit({
+      req,
+      eventType: temporaryLink ? 'temporary_link_visited' : 'public_link_visited',
+      actorType: 'public_visitor',
+      accessMethod: 'public_link',
+      outcome: 'success',
+      temporaryLinkId: temporaryLink ? temporaryLink._id : null,
+      sessionId: createdSession._id,
+      details: temporaryLink ? 'Temporary public link visited' : `Public link visited (${publicLink.mode})`,
+      metadata: temporaryLink ? { expiresAtIST: temporaryLink.expiresAtIST } : { tokenVersion: publicLink.tokenVersion },
+    });
 
-  const rawSessionToken = generateSessionToken();
-  const createdSession = await SharedSession.create({
-    sessionTokenHash: hashSharedSessionToken(rawSessionToken),
-    accessMethod: 'public_link',
-    resourceKey: WORKSPACE_RESOURCE_KEY,
-    publicLinkId: temporaryLink ? null : publicLink._id,
-    temporaryLinkId: temporaryLink ? temporaryLink._id : null,
-    tokenVersion: temporaryLink ? null : publicLink.tokenVersion,
-    ipAddress: maskIpAddress(clientInfo.ipAddress),
-    userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
-    browser: clientInfo.browser,
-    browserVersion: clientInfo.browserVersion,
-    os: clientInfo.os,
-    osVersion: clientInfo.osVersion,
-    device: clientInfo.device,
-    isRemembered: false,
-    status: 'active',
-    firstLoginAt: now,
-    expiresAt: sessionExpiresAt,
-    lastActiveAt: now,
-  });
-
-  if (temporaryLink) {
-    await TemporaryShareLink.updateOne(
-      { _id: temporaryLink._id },
-      { $inc: { visitCount: 1 }, $set: { lastAccessedAt: now } }
-    ).catch(() => {});
-  }
-
-  const cookieMaxAge = Math.max(1000, sessionExpiresAt.getTime() - now.getTime());
-  res.cookie(PUBLIC_SESSION_COOKIE, rawSessionToken, getSessionCookieOptions(cookieMaxAge));
-
-  await recordShareAudit({
-    req,
-    eventType: temporaryLink ? 'temporary_link_visited' : 'public_link_visited',
-    actorType: 'public_visitor',
-    accessMethod: 'public_link',
-    outcome: 'success',
-    temporaryLinkId: temporaryLink ? temporaryLink._id : null,
-    sessionId: createdSession._id,
-    details: temporaryLink ? 'Temporary public link visited' : `Public link visited (${publicLink.mode})`,
-    metadata: temporaryLink ? { expiresAtIST: temporaryLink.expiresAtIST } : { tokenVersion: publicLink.tokenVersion },
-  });
-
-  await recordShareAudit({
-    req,
-    eventType: 'session_created',
-    actorType: 'public_visitor',
-    accessMethod: 'public_link',
-    outcome: 'success',
-    temporaryLinkId: temporaryLink ? temporaryLink._id : null,
-    sessionId: createdSession._id,
-    details: 'Public visitor session created',
+    await recordShareAudit({
+      req,
+      eventType: 'session_created',
+      actorType: 'public_visitor',
+      accessMethod: 'public_link',
+      outcome: 'success',
+      temporaryLinkId: temporaryLink ? temporaryLink._id : null,
+      sessionId: createdSession._id,
+      details: 'Public visitor session created',
+    });
   });
 }
 
@@ -431,6 +503,11 @@ async function resolveActivePublicSession(req: Request, res: Response, now: Date
     }
   }
 
+  if (now.getTime() - new Date(session.lastActiveAt).getTime() > 12_000) {
+    session.lastActiveAt = now;
+    await session.save().catch(() => {});
+  }
+
   return { valid: true as const, session, publicLink, temporaryLink: null };
 }
 
@@ -487,12 +564,51 @@ export async function exchangePublicLinkToken(req: Request, res: Response, next:
       return;
     }
 
+    const visitorIdHash = ensureVisitorIdHash(req, res);
+    const scopeType = validation.temporaryLink ? 'temporary_link' : 'public_link';
+    const linkId = validation.temporaryLink ? String(validation.temporaryLink._id) : 'public';
+    const blocked = await isIdentityBlocked({
+      scopeType,
+      linkId,
+      identityType: 'visitor_hash',
+      identityValue: visitorIdHash,
+    });
+    if (blocked) {
+      res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
+      await recordShareAudit({
+        req,
+        eventType: 'public_link_rejected',
+        actorType: 'public_visitor',
+        accessMethod: 'public_link',
+        outcome: 'blocked',
+        temporaryLinkId: validation.temporaryLink ? validation.temporaryLink._id : null,
+        details: `Blocked visitor attempted access (${blocked.reason})`,
+      });
+      void recordSecurityIncident({
+        incidentKey: `blocked_visitor:${linkId}:${visitorIdHash.slice(0, 12)}`,
+        riskLevel: 'medium',
+        category: 'blocked_access_attempt',
+        title: 'Blocked visitor attempted link access',
+        summary: 'A blocked public visitor attempted to reopen the sharing link.',
+        evidence: `Visitor ${visitorIdHash.slice(0, 8)} • Reason: ${blocked.reason}`,
+        affectedScope: scopeType,
+        affectedLinkId: linkId,
+        affectedLinkLabel: validation.temporaryLink?.label || 'Permanent Public Link',
+        actorIdentity: visitorIdHash,
+        actorIdentityType: 'visitor_hash',
+      }).catch(() => {});
+      res.status(403).json({
+        error: 'Your access to this sharing link has been restricted by the workspace owner.',
+      });
+      return;
+    }
+
     await ensurePublicVisitorSession(
       req,
       res,
       validation.publicLink,
       now,
-      true,
+      false,
       validation.temporaryLink
     );
 
@@ -595,6 +711,27 @@ export async function logoutPublicLinkSession(req: Request, res: Response, next:
 
     res.clearCookie(PUBLIC_SESSION_COOKIE, getSessionCookieOptions());
     res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function markPublicSessionInactive(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const rawSessionToken = cookies[PUBLIC_SESSION_COOKIE];
+    if (rawSessionToken) {
+      const idleAt = new Date(Date.now() - 30_000);
+      await SharedSession.updateOne(
+        {
+          sessionTokenHash: hashSharedSessionToken(rawSessionToken),
+          accessMethod: 'public_link',
+          status: 'active',
+        },
+        { $set: { lastActiveAt: idleAt } }
+      ).catch(() => {});
+    }
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

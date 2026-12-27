@@ -20,6 +20,10 @@ import {
   resetRateLimit,
   withOptionalTransaction,
 } from '../services/shareAccessService';
+import {
+  isIdentityBlocked,
+  recordSecurityIncident,
+} from '../services/securityIncidentService';
 
 export const RECIPIENT_SESSION_COOKIE = 'tasksmanager_shared_session';
 const SESSION_REPLACED_REASON = 'Replaced by new authentication';
@@ -105,6 +109,21 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
         recipientEmail: cleanEmail,
         details: 'Repeated PIN authentication attempts while rate-limited',
       });
+      void recordSecurityIncident({
+        incidentKey: `pin_locked:${cleanEmail}`,
+        riskLevel: 'high',
+        category: 'failed_pin_attempts',
+        title: 'Repeated failed PIN attempts',
+        summary: `Multiple failed Access PIN attempts detected for ${cleanEmail}.`,
+        evidence: `IP ${maskIpAddress(clientInfo.ipAddress)} • ${remainingSeconds}s cooldown active`,
+        affectedScope: 'private_recipient',
+        affectedLinkLabel: cleanEmail,
+        actorIdentity: cleanEmail,
+        actorIdentityType: 'recipient_email',
+        autoProtectionApplied: true,
+        autoProtectionReason: 'Temporary PIN verification cooldown',
+        protectionExpiresAt: new Date(now.getTime() + remainingSeconds * 1000),
+      }).catch(() => {});
       res.status(429).json({
         error: `Too many failed attempts. Try again in ${Math.max(1, Math.ceil(remainingSeconds / 60))} minute(s).`,
         locked: true,
@@ -118,6 +137,45 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
       email: cleanEmail,
       isDeleted: false,
     }).select('+pinHash +pinSalt');
+
+    if (recipient) {
+      const blocked = await isIdentityBlocked({
+        scopeType: 'private_recipient',
+        linkId: String(recipient._id),
+        identityType: 'recipient_email',
+        identityValue: cleanEmail,
+      });
+      if (blocked) {
+        await recordShareAudit({
+          req,
+          eventType: 'pin_failed',
+          actorType: 'recipient',
+          accessMethod: 'private_recipient',
+          outcome: 'blocked',
+          recipientId: recipient._id,
+          recipientEmail: cleanEmail,
+          recipientName: recipient.name,
+          details: `Blocked recipient attempted PIN verification (${blocked.reason})`,
+        });
+        void recordSecurityIncident({
+          incidentKey: `blocked_recipient:${String(recipient._id)}`,
+          riskLevel: 'medium',
+          category: 'blocked_access_attempt',
+          title: 'Blocked recipient attempted sign-in',
+          summary: `Blocked recipient ${cleanEmail} attempted PIN verification.`,
+          evidence: `Reason: ${blocked.reason}`,
+          affectedScope: 'private_recipient',
+          affectedLinkId: String(recipient._id),
+          affectedLinkLabel: cleanEmail,
+          actorIdentity: cleanEmail,
+          actorIdentityType: 'recipient_email',
+        }).catch(() => {});
+        res.status(403).json({
+          error: 'Your access to this sharing link has been blocked by the workspace owner.',
+        });
+        return;
+      }
+    }
 
     if (!recipient) {
       const [ipFail, emailFail] = await Promise.all([
@@ -420,6 +478,7 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
       os: clientInfo.os,
       osVersion: clientInfo.osVersion,
       device: clientInfo.device,
+      location: clientInfo.location,
       isRemembered: isRemember,
       firstLoginAt: now,
       expiresAt: sessionExpiresAt,

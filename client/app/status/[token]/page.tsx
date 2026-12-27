@@ -15,6 +15,28 @@ interface LinkInfo {
   expiresAtIST?: string | null;
 }
 
+const inFlightExchanges = new Map<string, Promise<{ ok: boolean; status: number; data: any }>>();
+
+function exchangeTokenOnce(token: string) {
+  const existing = inFlightExchanges.get(token);
+  if (existing) return existing;
+  const req = fetch(`${BASE_URL}/api/public/links/exchange`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+    .then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    })
+    .finally(() => {
+      setTimeout(() => inFlightExchanges.delete(token), 500);
+    });
+  inFlightExchanges.set(token, req);
+  return req;
+}
+
 export default function PublicStatusTokenPage() {
   const params = useParams<{ token: string }>();
   const token = params?.token || '';
@@ -30,6 +52,8 @@ export default function PublicStatusTokenPage() {
   const [recipient, setRecipient] = useState<AuthenticatedRecipientInfo | null>(null);
   const hasTasksRef = useRef(false);
   hasTasksRef.current = Boolean(tasksData);
+  const lastTasksJsonRef = useRef('');
+  const lastLinkInfoJsonRef = useRef('');
 
   const handleInvalidRecipientSession = useCallback(
     (status?: string, reason?: string | null, animate = false) => {
@@ -111,8 +135,18 @@ export default function PublicStatusTokenPage() {
     }
 
     const data = await res.json();
-    setTasksData(normalizeTasksPayload(data));
-    setLinkInfo(data.linkInfo || null);
+    const normalized = normalizeTasksPayload(data);
+    const nextTasksJson = JSON.stringify(normalized);
+    if (nextTasksJson !== lastTasksJsonRef.current) {
+      lastTasksJsonRef.current = nextTasksJson;
+      setTasksData(normalized);
+    }
+    const nextLinkInfo = data.linkInfo || null;
+    const nextLinkInfoJson = JSON.stringify(nextLinkInfo);
+    if (nextLinkInfoJson !== lastLinkInfoJsonRef.current) {
+      lastLinkInfoJsonRef.current = nextLinkInfoJson;
+      setLinkInfo(nextLinkInfo);
+    }
     setErrorMessage(null);
     return true;
   }, [closePublicWithNotice]);
@@ -138,7 +172,12 @@ export default function PublicStatusTokenPage() {
 
       const data = await res.json();
       setErrorMessage(null);
-      setTasksData(normalizeTasksPayload(data));
+      const normalized = normalizeTasksPayload(data);
+      const nextTasksJson = JSON.stringify(normalized);
+      if (nextTasksJson !== lastTasksJsonRef.current) {
+        lastTasksJsonRef.current = nextTasksJson;
+        setTasksData(normalized);
+      }
       if (data.recipient) setRecipient(data.recipient);
     },
     [handleInvalidRecipientSession]
@@ -154,14 +193,7 @@ export default function PublicStatusTokenPage() {
       }
 
       try {
-        const exchangeRes = await fetch(`${BASE_URL}/api/public/links/exchange`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token }),
-        });
-
-        const exchangeData = await exchangeRes.json().catch(() => ({}));
+        const { ok: exchangeOk, data: exchangeData } = await exchangeTokenOnce(token);
         if (!active) return;
 
         if (exchangeData.accessMode === 'private_recipient') {
@@ -182,7 +214,7 @@ export default function PublicStatusTokenPage() {
           return;
         }
 
-        if (!exchangeRes.ok || !exchangeData.valid) {
+        if (!exchangeOk || !exchangeData.valid) {
           setErrorMessage(
             exchangeData.error ||
               'This link is no longer active. Please contact the workspace owner for a new link.'
@@ -229,21 +261,41 @@ export default function PublicStatusTokenPage() {
           const res = await fetch(`${BASE_URL}/api/public/links/session`, {
             credentials: 'include',
           });
-          const data = await res.json().catch(() => ({ authenticated: false }));
-          if (!data.authenticated) {
-            closePublicWithNotice(data.reason, true);
+          if (!res.ok) return;
+          const data = await res.json().catch(() => null);
+          if (!data || data.authenticated) return;
+
+          // Re-verify the URL token before locking the UI; only lock if the link itself is actually invalid/disabled/blocked.
+          if (token) {
+            const { ok: exOk, status: exStatus, data: exData } = await exchangeTokenOnce(token);
+            if (exOk && exData?.valid) {
+              await loadPublicTasks();
+              return;
+            }
+            if (exStatus === 403 || (exData && exData.valid === false)) {
+              closePublicWithNotice(exData?.error || data.reason, true);
+              return;
+            }
+            return;
           }
+          closePublicWithNotice(data.reason, true);
         }
       } catch {
         // Ignore transient network errors during background polling
       }
     };
 
-    const interval = setInterval(verifyLive, 10_000);
+    const interval = setInterval(verifyLive, 20_000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void verifyLive();
     };
+    const onPageHide = () => {
+      if (!isPrivatePortal && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon(`${BASE_URL}/api/public/links/inactive`);
+      }
+    };
     window.addEventListener('focus', verifyLive);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibility);
 
     let expiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -260,16 +312,19 @@ export default function PublicStatusTokenPage() {
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', verifyLive);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
       if (expiryTimer) clearTimeout(expiryTimer);
     };
   }, [
     tasksData,
+    token,
     isPrivatePortal,
     recipient?.expiresAt,
     linkInfo?.expiresAt,
     handleInvalidRecipientSession,
     closePublicWithNotice,
+    loadPublicTasks,
   ]);
 
   const handleRefresh = async () => {

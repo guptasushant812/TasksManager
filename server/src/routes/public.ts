@@ -5,6 +5,7 @@ import {
   getPublicLinkTasks,
   getPublicStatus,
   logoutPublicLinkSession,
+  markPublicSessionInactive,
 } from '../controllers/publicController';
 import {
   verifyAccessPin,
@@ -21,6 +22,7 @@ router.post('/links/exchange', exchangePublicLinkToken);
 router.get('/links/session', getPublicLinkSession);
 router.get('/links/tasks', getPublicLinkTasks);
 router.post('/links/logout', logoutPublicLinkSession);
+router.post('/links/inactive', markPublicSessionInactive);
 
 router.post('/recipient/verify-pin', verifyAccessPin);
 router.get('/recipient/session', getRecipientSession);
