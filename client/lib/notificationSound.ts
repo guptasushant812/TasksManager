@@ -44,15 +44,51 @@ export function initAudioOnUserGesture(): void {
   if (typeof window === 'undefined' || listenersAttached) return;
   listenersAttached = true;
 
+  const cleanup = () => {
+    window.removeEventListener('click', onPointerActivation);
+    window.removeEventListener('touchend', onPointerActivation);
+    window.removeEventListener('keydown', onKeyActivation);
+  };
+
   const unlock = () => {
     const ctx = getOrCreateContext();
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    if (!ctx) return;
+    if (ctx.state === 'running') {
+      cleanup();
+      return;
+    }
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') cleanup();
+        })
+        .catch(() => {});
     }
   };
 
-  window.addEventListener('pointerdown', unlock, { passive: true });
-  window.addEventListener('keydown', unlock, { passive: true });
+  const onPointerActivation = () => unlock();
+  const onKeyActivation = (e: KeyboardEvent) => {
+    // Modifier and navigation keys do not count as Web Audio user activation in Chrome.
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      e.key === 'Tab' ||
+      e.key === 'Escape' ||
+      e.key === 'Shift' ||
+      e.key === 'Control' ||
+      e.key === 'Alt' ||
+      e.key === 'Meta'
+    ) {
+      return;
+    }
+    unlock();
+  };
+
+  window.addEventListener('click', onPointerActivation, { passive: true });
+  window.addEventListener('touchend', onPointerActivation, { passive: true });
+  window.addEventListener('keydown', onKeyActivation, { passive: true });
 }
 
 export interface PlayToneResult {
@@ -64,6 +100,13 @@ export async function playNotificationTone(
   tone: NotificationToneId = 'chime',
   options: { fromUserGesture?: boolean } = {}
 ): Promise<PlayToneResult> {
+  if (!options.fromUserGesture && (!sharedAudioCtx || sharedAudioCtx.state !== 'running')) {
+    return {
+      played: false,
+      reason: isAudioPlaybackSupported() ? 'autoplay_blocked' : 'unsupported',
+    };
+  }
+
   const ctx = getOrCreateContext();
   if (!ctx) {
     return { played: false, reason: 'unsupported' };
