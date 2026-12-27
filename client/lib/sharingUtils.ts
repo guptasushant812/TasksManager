@@ -32,7 +32,7 @@ export function formatDisplayIp(ip?: string | null): string {
   const clean = ip.startsWith('::ffff:') ? ip.slice(7).trim() : ip.trim();
   if (!clean || clean === 'unknown') return 'Unavailable';
   if (clean === '::1' || clean === '0:0:0:0:0:0:0:1' || clean === '127.0.0.1') {
-    return '127.0.0.1 (Local)';
+    return 'Local device';
   }
   return clean;
 }
@@ -178,6 +178,15 @@ const AUDIT_EVENT_LABELS: Record<string, string> = {
   pin_failed: 'Failed PIN verification',
   pin_locked: 'Access temporarily locked',
   access_extended: 'Recipient access extended',
+  attachment_accessed: 'Attachment downloaded',
+  attachment_access_denied: 'Attachment download blocked',
+  access_blocked: 'Access blocked',
+  access_unblocked: 'Access unblocked',
+  security_protection_applied: 'Temporary protection applied',
+  security_alert_dismissed: 'Security alert dismissed',
+  security_settings_updated: 'Security preferences updated',
+  owner_session_revoked: 'Owner session signed out',
+  owner_other_sessions_revoked: 'Other owner sessions signed out',
   access_modified: 'Recipient access updated',
   recipient_revoked: 'Recipient access revoked',
   recipient_restored: 'Recipient access restored',

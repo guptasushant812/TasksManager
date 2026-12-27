@@ -132,7 +132,7 @@ export default function ActivityHistoryTab({
       setConfirmClear(false);
       setPage(1);
       await loadAudits();
-      showSuccessToast('Activity history cleared from view. Active sessions remain connected.');
+      showSuccessToast('Activity history cleared. Active sessions remain signed in.');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to clear activity history.');
     } finally {
@@ -149,7 +149,7 @@ export default function ActivityHistoryTab({
             Activity History
           </h2>
           <p className="share-subsection-desc">
-            Readable log of access grants, sign-ins, failed attempts, and revocations.
+            Timeline of link visits, sign-ins, blocked attempts, and access changes.
           </p>
         </div>
 
@@ -232,7 +232,7 @@ export default function ActivityHistoryTab({
       ) : audits.length === 0 ? (
         <div className="share-empty-box">
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No matching activity events found.
+            No matching activity found.
           </p>
         </div>
       ) : (
@@ -344,8 +344,8 @@ export default function ActivityHistoryTab({
 
       <ShareConfirmDialog
         open={confirmClear}
-        title="Clear Visible Activity History?"
-        description="This hides older activity events from your view while preserving all underlying audit records in the database. Active browser sessions, recipients, and sharing links will not be signed out or revoked."
+        title="Clear Activity History?"
+        description="This removes these events from your view without signing anyone out or turning off any sharing links."
         confirmLabel="Clear History"
         variant="amber"
         loading={clearing}

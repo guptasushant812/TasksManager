@@ -132,7 +132,7 @@ export default function SecurityTab({ onError }: SecurityTabProps) {
             Security &amp; Protection
           </h2>
           <p className="share-subsection-desc" style={{ margin: '2px 0 0' }}>
-            Monitor grouped suspicious activity alerts, manage link-specific blocks, and configure security notifications.
+            Review security alerts, manage blocked visitors or emails, and set alert preferences.
           </p>
         </div>
         <button
@@ -159,7 +159,7 @@ export default function SecurityTab({ onError }: SecurityTabProps) {
                 Security Alerts ({openIncidents.length})
               </h3>
               <p className="share-subsection-desc">
-                Repeated attempts are grouped into one incident. Dismissing an alert does not remove active restrictions.
+                Repeated attempts are grouped into one alert. Dismissing an alert does not unblock anyone.
               </p>
             </div>
           </div>
@@ -170,7 +170,7 @@ export default function SecurityTab({ onError }: SecurityTabProps) {
         ) : openIncidents.length === 0 ? (
           <div style={{ padding: 20, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--completed)', fontSize: 13 }}>
             <ShieldCheck size={18} />
-            <span>No open security alerts. All sharing links are operating normally.</span>
+            <span>No security alerts right now.</span>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -250,7 +250,7 @@ export default function SecurityTab({ onError }: SecurityTabProps) {
                 Blocked Access ({restrictions.length})
               </h3>
               <p className="share-subsection-desc">
-                Link-specific persistent blocks. Unblocking restores eligibility for that link.
+                People or visitors blocked from specific links. Unblock them to allow access again.
               </p>
             </div>
           </div>
@@ -258,7 +258,7 @@ export default function SecurityTab({ onError }: SecurityTabProps) {
 
         {restrictions.length === 0 ? (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
-            No visitors or recipients are currently blocked.
+            No one is blocked right now.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -357,7 +357,7 @@ export default function SecurityTab({ onError }: SecurityTabProps) {
                 Automatic Temporary Protection on High Risk
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Apply temporary cooldowns when repeated failed verification attempts occur. Never creates permanent bans silently.
+                Temporarily pause sign-in attempts after repeated wrong PINs. Never blocks anyone permanently on its own.
               </div>
             </div>
             <input
