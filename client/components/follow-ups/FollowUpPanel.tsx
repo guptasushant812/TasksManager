@@ -215,22 +215,116 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
         aria-modal="true"
         aria-label={`Follow-Up History for ${task.taskId}`}
       >
-        <div className="fu-panel-header">
-          <button
-            onClick={triggerClose}
-            className="fu-panel-back-btn"
-            title="Back to workspace"
-            aria-label="Back"
-          >
-            <ArrowLeft style={{ width: 14, height: 14 }} />
-            <span className="fu-panel-back-text">Back</span>
-          </button>
+        <div className="fu-panel-body">
+          <aside className="fu-panel-sidebar">
+            <div className="fu-sidebar-nav-row">
+              <button
+                type="button"
+                onClick={triggerClose}
+                className="fu-panel-back-btn"
+                title="Back to workspace"
+                aria-label="Back to workspace"
+              >
+                <ArrowLeft style={{ width: 14, height: 14 }} />
+                <span className="fu-panel-back-text">Back</span>
+              </button>
 
-          <div className="fu-panel-header-actions">
-            <ExportMenu filters={{}} selectedIds={[task._id]} isPanel={true} />
+              <ExportMenu filters={{}} selectedIds={[task._id]} isPanel={true} />
+            </div>
+
+            <div className="fu-panel-task-info">
+              <div className="fu-task-meta-top">
+                <span className="fu-task-id-badge">
+                  {task.taskId}
+                </span>
+                <span className={`badge ${statusBadgeClass}`}>
+                  {task.workStatus}
+                </span>
+                <span className="fu-task-priority">
+                  <span className="unselectable" style={{ cursor: 'default' }}>Priority:</span> <strong>{task.priority}</strong>
+                </span>
+              </div>
+
+              <h3 className="fu-task-title">
+                {task.title}
+              </h3>
+
+              <div className="fu-task-meta-row">
+                {task.contactPerson && (
+                  <span className="fu-meta-item">
+                    <User style={{ width: 12, height: 12, opacity: 0.7 }} />
+                    <span className="unselectable" style={{ cursor: 'default' }}>Contact:</span>
+                    <strong>{task.contactPerson}</strong>
+                  </span>
+                )}
+                {task.givenBy && (
+                  <span className="fu-meta-item">
+                    <span className="unselectable" style={{ cursor: 'default' }}>Given by:</span>
+                    <strong>{task.givenBy}</strong>
+                  </span>
+                )}
+                <span className="fu-meta-item">
+                  <Calendar style={{ width: 12, height: 12, opacity: 0.7 }} />
+                  <span className="unselectable" style={{ cursor: 'default' }}>Created:</span>
+                  <strong>{formatDate(task.date)}</strong>
+                </span>
+              </div>
+
+              {task.description && (
+                <div className="fu-desc-section">
+                  <button
+                    type="button"
+                    className={`fu-desc-toggle ${showFullDesc ? 'is-open' : ''}`}
+                    onClick={() => setShowFullDesc(!showFullDesc)}
+                    aria-expanded={showFullDesc}
+                    aria-controls="fu-task-desc"
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <FileText style={{ width: 12, height: 12 }} />
+                      <span style={{ fontWeight: 600 }}>Description</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <span style={{ fontSize: 11, opacity: 0.8 }}>{showFullDesc ? 'Hide' : 'View'}</span>
+                      <ChevronDown
+                        style={{
+                          width: 12,
+                          height: 12,
+                          transform: showFullDesc ? 'rotate(180deg)' : 'rotate(0deg)',
+                          transition: 'transform 0.2s ease',
+                        }}
+                      />
+                    </div>
+                  </button>
+
+                  {showFullDesc && (
+                    <div id="fu-task-desc" className="fu-desc-content animate-slide-down">
+                      {renderFormattedDescription(task.description)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {isOverdue && (
+              <div className="fu-overdue-banner animate-slide-down">
+                <AlertCircle style={{ width: 14, height: 14, flexShrink: 0, marginTop: 1 }} />
+                <span>Overdue — Action was scheduled for {formatDate(nextFollowUpDate!)}</span>
+              </div>
+            )}
+
+            <div className="fu-escalation-wrap">
+              <EscalationBanner
+                key={task._id}
+                taskId={task._id}
+                activeFollowUpCount={activeCount}
+                taskStatus={task.workStatus}
+                followUpsLoading={loading}
+              />
+            </div>
 
             <button
-              className="btn btn-primary fu-add-btn"
+              type="button"
+              className="btn btn-primary fu-sidebar-add-btn"
               onClick={() => {
                 setEditingFollowUp(null);
                 setShowForm(true);
@@ -240,136 +334,39 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
               <Plus style={{ width: 14, height: 14, strokeWidth: 2.5 }} />
               <span>Add Follow-Up</span>
             </button>
-          </div>
-        </div>
+          </aside>
 
-        <div className="fu-panel-task-info">
-          <div className="fu-task-meta-top">
-            <span className="fu-task-id-badge">
-              {task.taskId}
-            </span>
-            <span className={`badge ${statusBadgeClass}`}>
-              {task.workStatus}
-            </span>
-            <span className="fu-task-priority">
-              <span className="unselectable" style={{ cursor: 'default' }}>Priority:</span> <strong>{task.priority}</strong>
-            </span>
-          </div>
-
-          <h3 className="fu-task-title">
-            {task.title}
-          </h3>
-
-          <div className="fu-task-meta-row">
-            {task.contactPerson && (
-              <span className="fu-meta-item">
-                <User style={{ width: 12, height: 12, opacity: 0.7 }} />
-                <span className="unselectable" style={{ cursor: 'default' }}>Contact:</span>
-                <strong>{task.contactPerson}</strong>
-              </span>
-            )}
-            {task.givenBy && (
-              <span className="fu-meta-item">
-                <span className="unselectable" style={{ cursor: 'default' }}>Given by:</span>
-                <strong>{task.givenBy}</strong>
-              </span>
-            )}
-            <span className="fu-meta-item">
-              <Calendar style={{ width: 12, height: 12, opacity: 0.7 }} />
-              <span className="unselectable" style={{ cursor: 'default' }}>Created:</span>
-              <strong>{formatDate(task.date)}</strong>
-            </span>
-          </div>
-
-          {task.description && (
-            <div className="fu-desc-section">
-              <button
-                type="button"
-                className={`fu-desc-toggle ${showFullDesc ? 'is-open' : ''}`}
-                onClick={() => setShowFullDesc(!showFullDesc)}
-                aria-expanded={showFullDesc}
+          <div className="fu-panel-main">
+            {error && (
+              <div
+                role="alert"
+                className="fu-panel-error"
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <FileText style={{ width: 12, height: 12 }} />
-                  <span style={{ fontWeight: 600 }}>Description</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <span style={{ fontSize: 11, opacity: 0.8 }}>{showFullDesc ? 'Hide' : 'View'}</span>
-                  <ChevronDown
-                    style={{
-                      width: 12,
-                      height: 12,
-                      transform: showFullDesc ? 'rotate(180deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.2s ease',
-                    }}
-                  />
-                </div>
-              </button>
+                {error}
+              </div>
+            )}
 
-              {showFullDesc && (
-                <div className="fu-desc-content animate-slide-down">
-                  {renderFormattedDescription(task.description)}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+            {showForm && (
+              <FollowUpForm
+                key={editingFollowUp ? editingFollowUp._id : 'new'}
+                defaultContactPerson={task.contactPerson || ''}
+                editingFollowUp={editingFollowUp}
+                onSave={handleSave}
+                onCancel={() => {
+                  setShowForm(false);
+                  setEditingFollowUp(null);
+                }}
+              />
+            )}
 
-        {isOverdue && (
-          <div className="fu-overdue-banner animate-slide-down" style={{ margin: '12px 20px 0' }}>
-            <AlertCircle style={{ width: 14, height: 14, flexShrink: 0 }} />
-            <span>Overdue — Action was scheduled for {formatDate(nextFollowUpDate!)}</span>
+            <FollowUpTimeline
+              followUps={followUps}
+              loading={loading}
+              onEdit={handleEdit}
+              onDelete={handleDeletePrompt}
+              onRefresh={handleRefresh}
+            />
           </div>
-        )}
-
-        <div style={{ padding: '12px 20px 0', flexShrink: 0 }}>
-          <EscalationBanner
-            key={task._id}
-            taskId={task._id}
-            activeFollowUpCount={activeCount}
-            taskStatus={task.workStatus}
-            followUpsLoading={loading}
-          />
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            style={{
-              margin: '12px 20px',
-              padding: '10px 14px',
-              background: 'var(--high-bg)',
-              border: '1px solid rgba(239, 68, 68, 0.25)',
-              borderRadius: 'var(--radius-md)',
-              fontSize: 12,
-              color: 'var(--high)',
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {showForm && (
-          <FollowUpForm
-            key={editingFollowUp ? editingFollowUp._id : 'new'}
-            defaultContactPerson={task.contactPerson || ''}
-            editingFollowUp={editingFollowUp}
-            onSave={handleSave}
-            onCancel={() => {
-              setShowForm(false);
-              setEditingFollowUp(null);
-            }}
-          />
-        )}
-
-        <div style={{ padding: '16px 20px 32px', flex: 1, overflowY: 'auto' }}>
-          <FollowUpTimeline
-            followUps={followUps}
-            loading={loading}
-            onEdit={handleEdit}
-            onDelete={handleDeletePrompt}
-            onRefresh={handleRefresh}
-          />
         </div>
       </div>
 
@@ -421,27 +418,27 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
 
             <div className="app-dialog-body">
               <p className="app-dialog-desc">
-                This will remove the follow-up log from the active count and exports. Please provide a reason:
+                This will remove the follow-up log from the active count and exports.
               </p>
 
-              <div>
+              <div className="app-dialog-card" style={{ gap: 8, margin: 0 }}>
                 <label
                   className="label"
                   htmlFor="delete-reason"
-                  style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 6, fontSize: 12, fontWeight: 600 }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 0, fontSize: 11.5, fontWeight: 600 }}
                 >
                   Deletion Reason <span style={{ color: 'var(--high)' }}>*</span>
                 </label>
                 <AutoResizeTextarea
                   id="delete-reason"
-                  className="textarea"
+                  className="textarea app-dialog-textarea-danger"
                   placeholder="e.g. Duplicate communication entry, logged under wrong task..."
                   value={deleteReason}
                   onChange={(e) => {
                     setDeleteReason(e.target.value);
                     if (deleteError) setDeleteError(null);
                   }}
-                  minHeight={64}
+                  minHeight={68}
                   maxHeight={160}
                   allowManualResize={true}
                   style={{ borderColor: deleteError ? 'var(--high)' : undefined }}
@@ -449,7 +446,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
                   autoFocus
                 />
                 {deleteError && (
-                  <span role="alert" style={{ fontSize: 11.5, color: 'var(--high)', marginTop: 6, display: 'block', fontWeight: 500 }}>
+                  <span role="alert" style={{ fontSize: 11.5, color: 'var(--high)', display: 'block', fontWeight: 500 }}>
                     {deleteError}
                   </span>
                 )}
