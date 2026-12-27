@@ -42,6 +42,7 @@ export default function SharingPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createInitialMethod, setCreateInitialMethod] =
     useState<ShareCreationMethod>('private_recipient');
+  const [createLockedMethod, setCreateLockedMethod] = useState(false);
 
   const [detailsRecipient, setDetailsRecipient] = useState<RecipientItem | null>(null);
   const [detailsTempLink, setDetailsTempLink] = useState<TemporaryShareLinkItem | null>(null);
@@ -52,10 +53,14 @@ export default function SharingPage() {
   >(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
 
-  const openCreateShare = useCallback((method: ShareCreationMethod = 'private_recipient') => {
-    setCreateInitialMethod(method);
-    setCreateModalOpen(true);
-  }, []);
+  const openCreateShare = useCallback(
+    (method: ShareCreationMethod = 'private_recipient', locked = false) => {
+      setCreateInitialMethod(method);
+      setCreateLockedMethod(locked);
+      setCreateModalOpen(true);
+    },
+    []
+  );
 
   const handleConfirmRevoke = async () => {
     if (!revokeConfirm) return;
@@ -106,7 +111,7 @@ export default function SharingPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
-      <main className="page-content">
+      <main className="page-content share-workspace">
         <SharingOverviewBar
           loading={loading}
           publicEnabled={publicEnabled}
@@ -308,7 +313,7 @@ export default function SharingPage() {
                     onPublicUpdated={handlePublicUpdated}
                     onRefreshAll={refreshAfterMutation}
                     onError={(msg) => reportError(msg)}
-                    onOpenCreateShare={openCreateShare}
+                    onOpenCreateShare={(method) => openCreateShare(method, true)}
                     onOpenRecipientDetails={setDetailsRecipient}
                     onOpenTempLinkDetails={setDetailsTempLink}
                     onRequestRevokeRecipient={(item) =>
@@ -345,6 +350,7 @@ export default function SharingPage() {
           <CreateShareModal
             open={createModalOpen}
             initialMethod={createInitialMethod}
+            lockedMethod={createLockedMethod}
             publicLink={publicLink}
             recipients={recipients}
             onClose={() => setCreateModalOpen(false)}
@@ -356,15 +362,15 @@ export default function SharingPage() {
             open={revokeConfirm !== null}
             title={
               revokeConfirm?.type === 'recipient'
-                ? `Revoke Access for ${revokeConfirm.item.name}?`
-                : 'Revoke Temporary Link?'
+                ? 'Revoke access for this person?'
+                : 'Revoke this temporary link?'
             }
             description={
               revokeConfirm?.type === 'recipient'
-                ? 'This recipient will lose access immediately and their active session will be signed out. Historical records are preserved.'
-                : 'This temporary link will stop working immediately and cannot be reactivated.'
+                ? 'They will be signed out and will lose access to this link.'
+                : 'Anyone using this link will lose access right away.'
             }
-            confirmLabel="Revoke Access"
+            confirmLabel={revokeConfirm?.type === 'recipient' ? 'Revoke access' : 'Revoke link'}
             variant="danger"
             loading={revokeBusy}
             onConfirm={handleConfirmRevoke}

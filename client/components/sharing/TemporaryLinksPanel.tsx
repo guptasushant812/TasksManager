@@ -37,7 +37,7 @@ export default function TemporaryLinksPanel({
             <span className="share-tab-count">{links.length}</span>
           </div>
           <p className="share-subsection-desc">
-            Time-limited public links that expire automatically on schedule.
+            Shareable links that stop working automatically at the time you choose.
           </p>
         </div>
 
@@ -48,30 +48,21 @@ export default function TemporaryLinksPanel({
           style={{ fontSize: 12.5, gap: 5, flexShrink: 0 }}
         >
           <Plus size={14} />
-          New Temporary Link
+          Create Temporary Link
         </button>
       </div>
 
       {!publicEnabled && links.length > 0 && (
         <div className="share-paused-banner" role="status">
-          Public Sharing is turned off — all Temporary Links below are paused until Public Sharing is re-enabled.
+          Public sharing is off, so these temporary links are paused until you turn it back on.
         </div>
       )}
 
       {links.length === 0 ? (
         <div className="share-empty-box">
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No temporary links created yet.
+            No temporary links yet.
           </p>
-          <button
-            type="button"
-            onClick={onCreateTempLink}
-            className="btn btn-ghost"
-            style={{ marginTop: 10, fontSize: 12.5, gap: 5 }}
-          >
-            <Plus size={14} />
-            Create Temporary Link
-          </button>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

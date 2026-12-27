@@ -65,7 +65,7 @@ export default function RecipientsPanel({
             <span className="share-tab-count">{recipients.length}</span>
           </div>
           <p className="share-subsection-desc">
-            Specific people who sign in with their email and a reusable 4-digit Access PIN.
+            People who sign in with their email and a 4-digit PIN.
           </p>
         </div>
 
@@ -135,22 +135,13 @@ export default function RecipientsPanel({
       {recipients.length === 0 ? (
         <div className="share-empty-box">
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No people have been granted private access yet.
+            No one has been invited yet.
           </p>
-          <button
-            type="button"
-            onClick={onAddPerson}
-            className="btn btn-ghost"
-            style={{ marginTop: 10, fontSize: 12.5, gap: 5 }}
-          >
-            <Plus size={14} />
-            Add Person
-          </button>
         </div>
       ) : filtered.length === 0 ? (
         <div className="share-empty-box">
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No recipients match your current search or filter.
+            No matching people found.
           </p>
         </div>
       ) : (

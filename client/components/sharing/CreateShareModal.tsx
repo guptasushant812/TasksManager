@@ -36,6 +36,7 @@ import ValidityPicker from './ValidityPicker';
 interface CreateShareModalProps {
   open: boolean;
   initialMethod?: ShareCreationMethod;
+  lockedMethod?: boolean;
   publicLink: PublicLinkConfig | null;
   onClose: () => void;
   onCreated: () => Promise<void>;
@@ -82,6 +83,7 @@ const METHOD_OPTIONS: {
 export default function CreateShareModal({
   open,
   initialMethod = 'private_recipient',
+  lockedMethod = false,
   publicLink,
   onClose,
   onCreated,
@@ -354,7 +356,6 @@ export default function CreateShareModal({
       className="share-modal-overlay"
       data-closing={isClosing ? 'true' : 'false'}
       style={{ zIndex: 1200 }}
-      onClick={() => !submitting && onClose()}
     >
       <div
         ref={dialogRef}
@@ -390,12 +391,22 @@ export default function CreateShareModal({
         >
           <div>
             <h2 id="create-share-modal-title" className="share-modal-title" style={{ margin: 0 }}>
-              {result ? result.title : 'Create Share'}
+              {result
+                ? result.title
+                : lockedMethod && method === 'temporary_link'
+                ? 'Create Temporary Link'
+                : lockedMethod && method === 'private_recipient'
+                ? 'Add Person'
+                : 'Create Share'}
             </h2>
             <p className="share-modal-desc">
               {result
-                ? 'Share these access details with your intended viewer.'
-                : 'Choose who can view your read-only task board and for how long.'}
+                ? 'Share these details with your viewer.'
+                : lockedMethod && method === 'temporary_link'
+                ? 'Set when this temporary link should stop working.'
+                : lockedMethod && method === 'private_recipient'
+                ? 'Invite someone with their email and a 4-digit PIN.'
+                : 'Choose who can view your read-only board and for how long.'}
             </p>
           </div>
 
@@ -592,39 +603,41 @@ export default function CreateShareModal({
                 </div>
               )}
 
-              <div>
-                <span className="label" style={{ display: 'block', marginBottom: 8 }}>
-                  1. Who can access?
-                </span>
-                <div className="share-method-grid">
-                  {METHOD_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    const selected = method === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setMethod(opt.id);
-                          setLocalError(null);
-                        }}
-                        className="share-method-card"
-                        data-selected={selected ? 'true' : 'false'}
-                        aria-pressed={selected}
-                      >
-                        <div className="share-method-card-head">
-                          <Icon
-                            size={16}
-                            style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)' }}
-                          />
-                          <span className="share-method-card-title">{opt.title}</span>
-                        </div>
-                        <p className="share-method-card-desc">{opt.description}</p>
-                      </button>
-                    );
-                  })}
+              {!lockedMethod && (
+                <div>
+                  <span className="label" style={{ display: 'block', marginBottom: 8 }}>
+                    1. Who can access?
+                  </span>
+                  <div className="share-method-grid">
+                    {METHOD_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const selected = method === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setMethod(opt.id);
+                            setLocalError(null);
+                          }}
+                          className="share-method-card"
+                          data-selected={selected ? 'true' : 'false'}
+                          aria-pressed={selected}
+                        >
+                          <div className="share-method-card-head">
+                            <Icon
+                              size={16}
+                              style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)' }}
+                            />
+                            <span className="share-method-card-title">{opt.title}</span>
+                          </div>
+                          <p className="share-method-card-desc">{opt.description}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {method === 'public_lifetime' && (
                 <div className="share-conditional-panel">
