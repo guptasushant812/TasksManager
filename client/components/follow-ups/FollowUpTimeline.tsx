@@ -13,6 +13,7 @@ interface FollowUpTimelineProps {
 
 export default function FollowUpTimeline({ followUps, loading, onEdit, onDelete, onRefresh }: FollowUpTimelineProps) {
   const [showDeleted, setShowDeleted] = useState(false);
+  const [expandedFollowUpId, setExpandedFollowUpId] = useState<string | null>(null);
 
   const visibleFollowUps = showDeleted
     ? followUps
@@ -91,6 +92,8 @@ export default function FollowUpTimeline({ followUps, loading, onEdit, onDelete,
               followUp={fu}
               isLast={idx === sorted.length - 1}
               displayNumber={fu.followUpNumber}
+              isEntryExpanded={expandedFollowUpId === fu._id}
+              onActivateEntry={() => setExpandedFollowUpId(fu._id)}
               onEdit={onEdit}
               onDelete={onDelete}
             />
