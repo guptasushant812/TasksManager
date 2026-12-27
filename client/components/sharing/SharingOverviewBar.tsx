@@ -23,7 +23,7 @@ export default function SharingOverviewBar({
       <div className="share-overview-copy">
         <h1 className="share-overview-title">Share &amp; Access</h1>
         <p className="share-overview-subtitle">
-          Control who can view your read-only task board and manage connected devices.
+          Control who can view your read-only task board, monitor active sessions, and manage security.
         </p>
 
         {loading ? (
@@ -52,7 +52,7 @@ export default function SharingOverviewBar({
             {connectedSessionsCount > 0 && (
               <span className="share-overview-pill" data-active="true">
                 <Laptop size={12} />
-                {connectedSessionsCount} Connected
+                {connectedSessionsCount} Active {connectedSessionsCount === 1 ? 'Session' : 'Sessions'}
               </span>
             )}
           </div>

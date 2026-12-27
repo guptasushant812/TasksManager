@@ -76,6 +76,7 @@ export async function getSharingConfig(req: Request, res: Response, next: NextFu
   try {
     const publicLink = await ensurePublicShareLink();
 
+    const now = new Date();
     const [
       totalRecipients,
       activeRecipients,
@@ -86,14 +87,14 @@ export async function getSharingConfig(req: Request, res: Response, next: NextFu
     ] = await Promise.all([
       SharedRecipient.countDocuments({ isDeleted: false, isHiddenFromView: { $ne: true } }),
       SharedRecipient.countDocuments({ status: 'active', isDeleted: false, isHiddenFromView: { $ne: true } }),
-      SharedSession.countDocuments({ status: 'active', accessMethod: 'private_recipient' }),
-      SharedSession.countDocuments({ status: 'active', accessMethod: 'public_link' }),
+      SharedSession.countDocuments({ status: 'active', accessMethod: 'private_recipient', expiresAt: { $gt: now } }),
+      SharedSession.countDocuments({ status: 'active', accessMethod: 'public_link', expiresAt: { $gt: now } }),
       TemporaryShareLink.countDocuments({ resourceKey: WORKSPACE_RESOURCE_KEY, isHiddenFromView: { $ne: true } }),
       TemporaryShareLink.countDocuments({
         resourceKey: WORKSPACE_RESOURCE_KEY,
         isHiddenFromView: { $ne: true },
         status: 'active',
-        expiresAt: { $gt: new Date() },
+        expiresAt: { $gt: now },
       }),
     ]);
 

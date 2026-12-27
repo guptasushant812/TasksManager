@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useState } from 'react';
-import { Activity, Laptop, Shield, X } from 'lucide-react';
+import { Activity, Laptop, Shield, ShieldAlert, X } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import { useTaskContext } from '@/context/TaskContext';
 import { useSharingData } from '@/hooks/useSharingData';
@@ -15,7 +15,8 @@ import {
 import SharingOverviewBar from '@/components/sharing/SharingOverviewBar';
 import CreateShareModal from '@/components/sharing/CreateShareModal';
 import AccessManagementTab from '@/components/sharing/AccessManagementTab';
-import ConnectedDevicesTab from '@/components/sharing/ConnectedDevicesTab';
+import ActiveSessionsTab from '@/components/sharing/ActiveSessionsTab';
+import SecurityTab from '@/components/sharing/SecurityTab';
 import ActivityHistoryTab from '@/components/sharing/ActivityHistoryTab';
 import ShareConfirmDialog from '@/components/sharing/ShareConfirmDialog';
 import RecipientDetailsModal from '@/components/sharing/RecipientDetailsModal';
@@ -224,7 +225,7 @@ export default function SharingPage() {
                   aria-label="Sharing sections"
                   className="share-tablist"
                   onKeyDown={(e) => {
-                    const tabs: SharingWorkspaceTab[] = ['access', 'devices', 'activity'];
+                    const tabs: SharingWorkspaceTab[] = ['access', 'sessions', 'security', 'activity'];
                     const idx = tabs.indexOf(activeTab);
                     let nextTab: SharingWorkspaceTab | null = null;
                     if (e.key === 'ArrowRight') nextTab = tabs[(idx + 1) % tabs.length];
@@ -241,15 +242,21 @@ export default function SharingPage() {
                   {[
                     {
                       id: 'access' as const,
-                      label: 'Access',
+                      label: 'Sharing & Access',
                       icon: <Shield size={15} />,
                       count: activeRecipientsCount + activeTempLinksCount + (publicEnabled ? 1 : 0),
                     },
                     {
-                      id: 'devices' as const,
-                      label: 'Connected Devices',
+                      id: 'sessions' as const,
+                      label: 'Active Sessions',
                       icon: <Laptop size={15} />,
                       count: connectedSessionsCount,
+                    },
+                    {
+                      id: 'security' as const,
+                      label: 'Security',
+                      icon: <ShieldAlert size={15} />,
+                      count: null,
                     },
                     {
                       id: 'activity' as const,
@@ -313,13 +320,15 @@ export default function SharingPage() {
                   />
                 )}
 
-                {activeTab === 'devices' && (
-                  <ConnectedDevicesTab
-                    recipients={recipients}
-                    temporaryLinks={temporaryLinks}
+                {activeTab === 'sessions' && (
+                  <ActiveSessionsTab
                     onRefreshAll={refreshAfterMutation}
                     onError={(msg) => reportError(msg)}
                   />
+                )}
+
+                {activeTab === 'security' && (
+                  <SecurityTab onError={(msg) => reportError(msg)} />
                 )}
 
                 {activeTab === 'activity' && (

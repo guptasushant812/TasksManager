@@ -15,6 +15,7 @@ export interface ISharedSession extends Document {
   email: string | null;
   pinVersion: number | null;
   sessionGeneration: number | null;
+  visitorIdHash: string | null;
   ipAddress: string;
   userAgent: string;
   browser: string;
@@ -22,6 +23,7 @@ export interface ISharedSession extends Document {
   os: string;
   osVersion: string | null;
   device: string;
+  location?: string | null;
   isRemembered: boolean;
   status: SharedSessionStatus;
   firstLoginAt: Date;
@@ -59,6 +61,7 @@ const SharedSessionSchema = new Schema<ISharedSession>(
     email: { type: String, default: null },
     pinVersion: { type: Number, default: null },
     sessionGeneration: { type: Number, default: null },
+    visitorIdHash: { type: String, default: null, index: true },
     ipAddress: { type: String, default: '127.0.0.1' },
     userAgent: { type: String, default: '' },
     browser: { type: String, default: 'Unknown Browser' },
@@ -66,6 +69,7 @@ const SharedSessionSchema = new Schema<ISharedSession>(
     os: { type: String, default: 'Unknown OS' },
     osVersion: { type: String, default: null },
     device: { type: String, default: 'Desktop' },
+    location: { type: String, default: null },
     isRemembered: { type: Boolean, default: false },
     status: {
       type: String,

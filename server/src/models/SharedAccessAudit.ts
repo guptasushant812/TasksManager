@@ -39,7 +39,16 @@ export type SharedAuditEventType =
   | 'session_revoked'
   | 'manual_logout'
   | 'history_cleared'
-  | 'suspicious_attempt';
+  | 'suspicious_attempt'
+  | 'attachment_accessed'
+  | 'attachment_access_denied'
+  | 'access_blocked'
+  | 'access_unblocked'
+  | 'security_protection_applied'
+  | 'security_alert_dismissed'
+  | 'security_settings_updated'
+  | 'owner_session_revoked'
+  | 'owner_other_sessions_revoked';
 
 export type SharedAuditActorType = 'owner' | 'recipient' | 'public_visitor' | 'system';
 export type SharedAuditOutcome = 'success' | 'failure' | 'blocked';
@@ -68,6 +77,7 @@ export interface ISharedAccessAudit extends Document {
   metadata?: Record<string, unknown> | null;
   timestamp: Date;
   timestampIST?: string | null;
+  retentionExpiresAt?: Date | null;
   isHidden: boolean;
   hiddenAt: Date | null;
   hiddenAtIST?: string | null;
@@ -116,6 +126,15 @@ const AUDIT_EVENT_VALUES: SharedAuditEventType[] = [
   'manual_logout',
   'history_cleared',
   'suspicious_attempt',
+  'attachment_accessed',
+  'attachment_access_denied',
+  'access_blocked',
+  'access_unblocked',
+  'security_protection_applied',
+  'security_alert_dismissed',
+  'security_settings_updated',
+  'owner_session_revoked',
+  'owner_other_sessions_revoked',
 ];
 
 const SharedAccessAuditSchema = new Schema<ISharedAccessAudit>(
@@ -160,6 +179,7 @@ const SharedAccessAuditSchema = new Schema<ISharedAccessAudit>(
     idempotencyKey: { type: String, default: undefined },
     metadata: { type: Schema.Types.Mixed, default: null },
     timestamp: { type: Date, default: Date.now },
+    retentionExpiresAt: { type: Date, default: null },
     isHidden: { type: Boolean, default: false },
     hiddenAt: { type: Date, default: null },
   },

@@ -28,6 +28,17 @@ import {
   revokeSharedSession,
   getAuditLogs,
 } from '../controllers/sharingController';
+import {
+  listOwnerSessions,
+  revokeOwnerSession,
+  revokeOtherOwnerSessions,
+  listAccessRestrictions,
+  blockAccess,
+  unblockAccess,
+  listSecurityOverview,
+  dismissSecurityIncident,
+  updateSecurityPreferences,
+} from '../controllers/securityController';
 
 const router = Router();
 
@@ -65,5 +76,18 @@ router.get('/sessions', listActiveSessions);
 router.post('/sessions/revoke-all', revokeAllSharedSessions);
 router.post('/sessions/:sessionId/revoke', revokeSharedSession);
 router.get('/audit-logs', getAuditLogs);
+
+// Owner Login Sessions, Access Restrictions & Security Alerts
+router.get('/owner-sessions', listOwnerSessions);
+router.post('/owner-sessions/revoke-others', revokeOtherOwnerSessions);
+router.post('/owner-sessions/:sessionId/revoke', revokeOwnerSession);
+
+router.get('/restrictions', listAccessRestrictions);
+router.post('/restrictions/block', blockAccess);
+router.post('/restrictions/:id/unblock', unblockAccess);
+
+router.get('/security/overview', listSecurityOverview);
+router.post('/security/incidents/:id/dismiss', dismissSecurityIncident);
+router.put('/security/preferences', updateSecurityPreferences);
 
 export default router;

@@ -180,8 +180,8 @@ export default function ActivityHistoryTab({
         </div>
       </div>
 
-      <div className="share-audit-filters-grid">
-        <div style={{ position: 'relative' }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ position: 'relative', flex: '1 1 240px' }}>
           <Search
             size={14}
             style={{
@@ -196,7 +196,7 @@ export default function ActivityHistoryTab({
             type="text"
             aria-label="Search activity history"
             className="input"
-            placeholder="Search name, email, or details..."
+            placeholder="Search activity, email, or details..."
             value={search}
             onChange={(e) => {
               setPage(1);
@@ -207,39 +207,6 @@ export default function ActivityHistoryTab({
         </div>
 
         <select
-          aria-label="Filter by person"
-          className="input"
-          value={recipientId}
-          onChange={(e) => {
-            setPage(1);
-            setRecipientId(e.target.value);
-          }}
-        >
-          <option value="">All People</option>
-          {recipients.map((r) => (
-            <option key={r._id} value={r._id}>
-              {r.name} ({r.email})
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter by event type"
-          className="input"
-          value={eventType}
-          onChange={(e) => {
-            setPage(1);
-            setEventType(e.target.value);
-          }}
-        >
-          {EVENT_TYPE_OPTIONS.map((opt) => (
-            <option key={opt.value || 'all'} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-
-        <select
           aria-label="Filter by outcome"
           className="input"
           value={outcome}
@@ -247,60 +214,13 @@ export default function ActivityHistoryTab({
             setPage(1);
             setOutcome(e.target.value as 'all' | 'success' | 'failure' | 'blocked');
           }}
+          style={{ minWidth: 150 }}
         >
           <option value="all">All Outcomes</option>
           <option value="success">Success</option>
           <option value="failure">Failed</option>
-          <option value="blocked">Denied</option>
+          <option value="blocked">Blocked / Denied</option>
         </select>
-
-        <div className="share-audit-date-field">
-          <label htmlFor="audit-from-date" className="share-sr-only">
-            From date
-          </label>
-          <input
-            id="audit-from-date"
-            type="date"
-            aria-label="Filter from date"
-            title="From date"
-            className="input"
-            value={startDate}
-            onChange={(e) => {
-              setPage(1);
-              setStartDate(e.target.value);
-            }}
-          />
-        </div>
-
-        <div className="share-audit-date-field">
-          <label htmlFor="audit-to-date" className="share-sr-only">
-            To date
-          </label>
-          <input
-            id="audit-to-date"
-            type="date"
-            aria-label="Filter to date"
-            title="To date"
-            className="input"
-            value={endDate}
-            onChange={(e) => {
-              setPage(1);
-              setEndDate(e.target.value);
-            }}
-          />
-        </div>
-
-        <input
-          type="text"
-          aria-label="Filter by session ID"
-          className="input"
-          placeholder="Session ID (optional)"
-          value={sessionIdFilter}
-          onChange={(e) => {
-            setPage(1);
-            setSessionIdFilter(e.target.value);
-          }}
-        />
       </div>
 
       {loading && audits.length === 0 ? (

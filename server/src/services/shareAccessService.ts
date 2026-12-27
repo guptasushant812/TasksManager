@@ -75,6 +75,14 @@ export function getConfiguredAppOrigin(req?: Request): string {
         }
       } catch {}
     }
+    const host = typeof req.get === 'function' ? req.get('host') : req.headers.host;
+    if (host && typeof host === 'string') {
+      const proto = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+      const candidate = `${proto}://${host}`;
+      if (isOriginAllowed(candidate)) {
+        return candidate;
+      }
+    }
   }
 
   if (isProd) {
@@ -326,16 +334,35 @@ export interface RecordShareAuditParams {
   session?: ClientSession | null;
 }
 
+const ONE_YEAR_EVENTS = new Set<string>([
+  'session_revoked',
+  'recipient_revoked',
+  'public_link_revoked',
+  'temporary_link_revoked',
+  'access_blocked',
+  'access_unblocked',
+  'suspicious_attempt',
+  'security_protection_applied',
+  'security_alert_dismissed',
+  'security_settings_updated',
+  'owner_session_revoked',
+  'owner_other_sessions_revoked',
+  'pin_locked',
+  'attachment_access_denied',
+]);
+
 export function buildAuditDoc(params: RecordShareAuditParams): {
   doc: Record<string, unknown>;
   idempotencyKey?: string;
 } {
   const clientInfo = params.req
     ? parseClientInfo(params.req)
-    : { browser: 'System', os: 'Server', device: 'Server', ipAddress: '127.0.0.1' };
+    : { browser: 'System', os: 'Server', device: 'Server', ipAddress: 'unknown' };
   const userAgent = params.req ? String(params.req.headers['user-agent'] || '') : '';
   const idempotencyKey =
     params.idempotencyKey || (params.strict ? crypto.randomUUID() : undefined);
+  const retentionDays = ONE_YEAR_EVENTS.has(params.eventType) ? 365 : 180;
+  const retentionExpiresAt = new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000);
 
   const doc: Record<string, unknown> = {
     resourceKey: WORKSPACE_RESOURCE_KEY,
@@ -359,6 +386,7 @@ export function buildAuditDoc(params: RecordShareAuditParams): {
     newState: sanitizeAuditMetadata(params.newState),
     metadata: sanitizeAuditMetadata(params.metadata),
     timestamp: new Date(),
+    retentionExpiresAt,
     ...(idempotencyKey ? { idempotencyKey } : {}),
   };
 
@@ -700,6 +728,25 @@ export async function ensurePublicShareLink(): Promise<IPublicShareLink> {
     '+tokenHash +tokenCiphertext'
   );
   if (existing) {
+    // Auto-heal missing or undecryptable tokenCiphertext so active public URLs are never blank
+    const decrypted = existing.tokenCiphertext ? decryptPublicToken(existing.tokenCiphertext) : null;
+    if (!decrypted) {
+      const settings = await Settings.findOne({}, 'publicShareToken').lean();
+      const legacyToken = settings?.publicShareToken?.trim();
+      if (legacyToken && hashPublicToken(legacyToken) === existing.tokenHash) {
+        existing.tokenCiphertext = encryptPublicToken(legacyToken);
+        existing.tokenPrefix = maskTokenPreview(legacyToken);
+        await existing.save().catch(() => {});
+      } else {
+        const healedToken = generatePublicShareToken();
+        existing.tokenHash = hashPublicToken(healedToken);
+        existing.tokenCiphertext = encryptPublicToken(healedToken);
+        existing.tokenPrefix = maskTokenPreview(healedToken);
+        existing.lastRegeneratedAt = existing.lastRegeneratedAt || new Date();
+        await existing.save().catch(() => {});
+        await Settings.updateOne({}, { $set: { publicShareToken: healedToken } }).catch(() => {});
+      }
+    }
     return existing;
   }
 

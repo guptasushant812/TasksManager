@@ -26,6 +26,15 @@ export default function PublicLinkSection({
   const [confirmAction, setConfirmAction] = useState<'disable' | 'regenerate' | null>(null);
 
   const publicEnabled = Boolean(publicLink?.isEnabled && !publicLink?.revokedAt);
+  const resolvedShareUrl = (() => {
+    const raw = publicLink?.shareUrl || '';
+    if (!raw) return '';
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (typeof window !== 'undefined' && raw.startsWith('/')) {
+      return `${window.location.origin}${raw}`;
+    }
+    return raw;
+  })();
 
   const updatePublicState = async (enable: boolean) => {
     if (!publicLink || busy) return;
@@ -117,15 +126,15 @@ export default function PublicLinkSection({
               readOnly
               aria-label="Permanent public sharing URL"
               className="input"
-              value={publicLink.shareUrl || ''}
+              value={resolvedShareUrl}
               onClick={(e) => (e.target as HTMLInputElement).select()}
               style={{ flex: '1 1 240px', fontFamily: 'monospace', fontSize: 12.5 }}
             />
             <button
               type="button"
-              disabled={!publicLink.shareUrl || busy}
+              disabled={!resolvedShareUrl || busy}
               onClick={async () => {
-                if (publicLink.shareUrl && (await copyToClipboard(publicLink.shareUrl))) {
+                if (resolvedShareUrl && (await copyToClipboard(resolvedShareUrl))) {
                   setCopied(true);
                   showSuccessToast('Public link copied to clipboard');
                   setTimeout(() => setCopied(false), 2000);

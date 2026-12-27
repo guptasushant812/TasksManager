@@ -3,7 +3,67 @@ export type PublicShareMode = 'lifetime' | 'temporary';
 export type RecipientAccessType = 'lifetime' | 'duration' | 'custom_date';
 export type EffectiveRecipientStatus = 'active' | 'scheduled' | 'expiring_soon' | 'expired' | 'revoked';
 export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed' | 'not_configured';
-export type SharingWorkspaceTab = 'access' | 'devices' | 'activity';
+export type SharingWorkspaceTab = 'access' | 'sessions' | 'security' | 'activity';
+
+export interface OwnerSessionItem {
+  _id: string;
+  isCurrent: boolean;
+  browser: string;
+  os: string;
+  device: string;
+  ipAddress: string;
+  location?: string | null;
+  loginAt: string;
+  loginAtIST?: string | null;
+  lastActiveAt: string;
+  lastActiveAtIST?: string | null;
+  expiresAt?: string | null;
+  expiresAtIST?: string | null;
+  status: 'active' | 'logged_out' | 'revoked' | 'expired';
+}
+
+export interface AccessRestrictionItem {
+  _id: string;
+  scopeType: 'public_link' | 'temporary_link' | 'private_recipient';
+  linkId: string;
+  linkLabel: string;
+  identityType: 'visitor_hash' | 'recipient_email';
+  identityValue: string;
+  identityDisplay: string;
+  reason: string;
+  isActive: boolean;
+  blockedAt: string;
+  blockedAtIST?: string | null;
+}
+
+export interface SecurityIncidentItem {
+  _id: string;
+  incidentKey: string;
+  riskLevel: 'low' | 'medium' | 'high' | 'critical';
+  category: string;
+  title: string;
+  summary: string;
+  evidence: string;
+  affectedScope: string;
+  affectedLinkId?: string | null;
+  affectedLinkLabel?: string | null;
+  actorIdentity?: string | null;
+  actorIdentityType?: 'visitor_hash' | 'recipient_email' | 'ip' | null;
+  attemptCount: number;
+  autoProtectionApplied: boolean;
+  autoProtectionReason?: string | null;
+  protectionExpiresAtIST?: string | null;
+  status: 'open' | 'dismissed' | 'resolved';
+  firstSeenAtIST?: string | null;
+  lastSeenAtIST?: string | null;
+}
+
+export interface SecurityPreferencesConfig {
+  securityEmailAlerts: boolean;
+  securityAlertEmail: string;
+  autoProtectOnHighRisk: boolean;
+  failedAttemptThreshold: number;
+}
 export type ShareCreationMethod = 'public_lifetime' | 'temporary_link' | 'private_recipient';
 
 export interface EmailDeliveryResult {
@@ -86,6 +146,7 @@ export interface SharedSessionItem {
   accessMethod: 'public_link' | 'private_recipient';
   recipientId?: string | null;
   temporaryLinkId?: string | null;
+  visitorIdHash?: string | null;
   email?: string | null;
   device: string;
   browser: string;
@@ -93,6 +154,7 @@ export interface SharedSessionItem {
   os: string;
   osVersion?: string | null;
   ipAddress: string;
+  location?: string | null;
   status: 'active' | 'logged_out' | 'revoked' | 'expired';
   revokedReason?: string | null;
   firstLoginAt?: string | null;

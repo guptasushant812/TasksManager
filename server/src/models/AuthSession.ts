@@ -8,6 +8,7 @@ export interface IAuthSession extends Document {
   browser: string;
   os: string;
   device: string;
+  location?: string | null;
   loginAt: Date;
   loginAtIST?: string;
   lastActiveAt: Date;
@@ -34,6 +35,7 @@ const AuthSessionSchema: Schema = new Schema(
     browser: { type: String, default: 'Unknown Browser' },
     os: { type: String, default: 'Unknown OS' },
     device: { type: String, default: 'Desktop' },
+    location: { type: String, default: null },
     loginAt: { type: Date, default: Date.now, index: true },
     lastActiveAt: { type: Date, default: Date.now },
     timeoutMsSnapshot: { type: Number, default: 900000 },
