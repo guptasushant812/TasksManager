@@ -13,6 +13,14 @@ interface FollowUpFormProps {
   onCancel: () => void;
 }
 
+const FIELD_LIMITS = {
+  communicatedMin: 3,
+  communicatedMax: 5000,
+  responseMax: 5000,
+  notesMax: 2000,
+  nextActionMax: 2000,
+} as const;
+
 function nowDateTimeLocal(): string {
   const d = new Date();
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -149,9 +157,25 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
   async function handleSubmit() {
     if (saving) return;
     const errs: Record<string, string> = {};
+    const trimmedComm = data.communicated.trim();
     if (!data.followUpDate) errs.followUpDate = 'Date & time is required';
     if (data.method === 'Other' && !data.methodOther.trim()) errs.methodOther = 'Please specify the method';
-    if (!data.communicated.trim()) errs.communicated = 'Communication notes are required';
+    if (!trimmedComm) {
+      errs.communicated = 'Communication notes are required';
+    } else if (trimmedComm.length < FIELD_LIMITS.communicatedMin) {
+      errs.communicated = `Please enter at least ${FIELD_LIMITS.communicatedMin} characters.`;
+    } else if (data.communicated.length > FIELD_LIMITS.communicatedMax) {
+      errs.communicated = `Maximum ${FIELD_LIMITS.communicatedMax.toLocaleString()} characters allowed.`;
+    }
+    if (data.responseReceived.length > FIELD_LIMITS.responseMax) {
+      errs.responseReceived = `Maximum ${FIELD_LIMITS.responseMax.toLocaleString()} characters allowed.`;
+    }
+    if (data.notes.length > FIELD_LIMITS.notesMax) {
+      errs.notes = `Maximum ${FIELD_LIMITS.notesMax.toLocaleString()} characters allowed.`;
+    }
+    if (data.nextAction.length > FIELD_LIMITS.nextActionMax) {
+      errs.nextAction = `Maximum ${FIELD_LIMITS.nextActionMax.toLocaleString()} characters allowed.`;
+    }
     setErrors(errs);
     if (Object.keys(errs).length > 0) {
       setTimeout(() => {
@@ -333,14 +357,20 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
           </div>
 
           <div className="fu-field-group">
-            <label className="label" htmlFor="fu-communicated">
-              What I Communicated <span style={{ color: 'var(--high)' }}>*</span>
-            </label>
+            <div className="fu-label-row">
+              <label className="label" htmlFor="fu-communicated" style={{ marginBottom: 0 }}>
+                What I Communicated <span style={{ color: 'var(--high)' }}>*</span>
+              </label>
+              <span className={`fu-char-count ${data.communicated.length > FIELD_LIMITS.communicatedMax ? 'is-over' : ''}`}>
+                {data.communicated.length.toLocaleString()} / {FIELD_LIMITS.communicatedMax.toLocaleString()}
+              </span>
+            </div>
             <AutoResizeTextarea
               id="fu-communicated"
               className="fu-textarea"
-              placeholder="What did you say or write?"
+              placeholder="What did you say or write? (min 3 characters)"
               value={data.communicated}
+              maxLength={FIELD_LIMITS.communicatedMax}
               onChange={(e) => handleChange('communicated', e.target.value)}
               minHeight={56}
               maxHeight={200}
@@ -351,17 +381,26 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
           </div>
 
           <div className="fu-field-group">
-            <label className="label" htmlFor="fu-response">Response Received</label>
+            <div className="fu-label-row">
+              <label className="label" htmlFor="fu-response" style={{ marginBottom: 0 }}>Response Received</label>
+              {data.responseReceived.length > 0 && (
+                <span className={`fu-char-count ${data.responseReceived.length > FIELD_LIMITS.responseMax ? 'is-over' : ''}`}>
+                  {data.responseReceived.length.toLocaleString()} / {FIELD_LIMITS.responseMax.toLocaleString()}
+                </span>
+              )}
+            </div>
             <AutoResizeTextarea
               id="fu-response"
               className="fu-textarea"
               placeholder="What was the response?"
               value={data.responseReceived}
+              maxLength={FIELD_LIMITS.responseMax}
               onChange={(e) => handleChange('responseReceived', e.target.value)}
               minHeight={50}
               maxHeight={180}
               allowManualResize={true}
             />
+            {errors.responseReceived && <span role="alert" className="fu-error-text">{errors.responseReceived}</span>}
           </div>
 
           <div className="fu-field-group">
@@ -468,29 +507,47 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
           {showMore && (
             <div className="animate-slide-down fu-more-options">
               <div className="fu-field-group">
-                <label className="label" htmlFor="fu-notes">Notes</label>
+                <div className="fu-label-row">
+                  <label className="label" htmlFor="fu-notes" style={{ marginBottom: 0 }}>Notes</label>
+                  {data.notes.length > 0 && (
+                    <span className={`fu-char-count ${data.notes.length > FIELD_LIMITS.notesMax ? 'is-over' : ''}`}>
+                      {data.notes.length.toLocaleString()} / {FIELD_LIMITS.notesMax.toLocaleString()}
+                    </span>
+                  )}
+                </div>
                 <textarea
                   id="fu-notes"
                   className="input fu-input fu-notes-textarea"
                   placeholder="Any additional observations or context"
                   value={data.notes}
+                  maxLength={FIELD_LIMITS.notesMax}
                   onChange={(e) => handleChange('notes', e.target.value)}
                   rows={2}
                 />
+                {errors.notes && <span role="alert" className="fu-error-text">{errors.notes}</span>}
               </div>
 
               <div className="fu-field-group">
-                <label className="label" htmlFor="fu-next-action">Next Action</label>
+                <div className="fu-label-row">
+                  <label className="label" htmlFor="fu-next-action" style={{ marginBottom: 0 }}>Next Action</label>
+                  {data.nextAction.length > 0 && (
+                    <span className={`fu-char-count ${data.nextAction.length > FIELD_LIMITS.nextActionMax ? 'is-over' : ''}`}>
+                      {data.nextAction.length.toLocaleString()} / {FIELD_LIMITS.nextActionMax.toLocaleString()}
+                    </span>
+                  )}
+                </div>
                 <AutoResizeTextarea
                   id="fu-next-action"
                   className="fu-textarea"
                   placeholder="What should happen next?"
                   value={data.nextAction}
+                  maxLength={FIELD_LIMITS.nextActionMax}
                   onChange={(e) => handleChange('nextAction', e.target.value)}
                   minHeight={48}
                   maxHeight={160}
                   allowManualResize={true}
                 />
+                {errors.nextAction && <span role="alert" className="fu-error-text">{errors.nextAction}</span>}
               </div>
 
               <div className="fu-field-group">
