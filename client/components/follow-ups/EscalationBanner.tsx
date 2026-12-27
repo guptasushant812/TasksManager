@@ -119,27 +119,18 @@ export default function EscalationBanner({
     ? 'var(--high)'
     : 'var(--text-secondary)';
 
-  const toneBg = isResolved
-    ? 'rgba(34, 197, 94, 0.06)'
-    : isFailed || isThresholdReached
-    ? 'rgba(239, 68, 68, 0.06)'
-    : 'var(--bg-elevated)';
+  const toneBg = 'var(--bg-surface)';
 
-  const toneBorder = isResolved
-    ? 'rgba(34, 197, 94, 0.25)'
-    : isFailed || isThresholdReached
-    ? 'rgba(239, 68, 68, 0.25)'
-    : 'var(--border-subtle)';
+  const toneBorder = 'var(--border)';
 
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div>
       {isThresholdReached || hasHistory ? (
         <div
           className="animate-slide-up"
           style={{
             background: toneBg,
             border: `1px solid ${toneBorder}`,
-            borderLeft: `4px solid ${toneColor}`,
             borderRadius: 'var(--radius-md)',
             padding: '12px 14px',
             display: 'flex',
@@ -147,12 +138,12 @@ export default function EscalationBanner({
             gap: 10,
           }}
         >
-          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <div
               style={{
                 background: isResolved ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
                 color: toneColor,
-                padding: 8,
+                padding: 7,
                 borderRadius: '50%',
                 display: 'flex',
                 alignItems: 'center',
@@ -161,18 +152,18 @@ export default function EscalationBanner({
               }}
             >
               {isResolved ? (
-                <CheckCircle2 style={{ width: 18, height: 18 }} />
+                <CheckCircle2 style={{ width: 16, height: 16 }} />
               ) : isSent ? (
-                <MailCheck style={{ width: 18, height: 18 }} />
+                <MailCheck style={{ width: 16, height: 16 }} />
               ) : isFailed ? (
-                <MailWarning style={{ width: 18, height: 18 }} />
+                <MailWarning style={{ width: 16, height: 16 }} />
               ) : (
-                <AlertTriangle style={{ width: 18, height: 18 }} />
+                <AlertTriangle style={{ width: 16, height: 16 }} />
               )}
             </div>
 
-            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontWeight: 700, fontSize: 13, color: toneColor }}>
                   {isResolved
                     ? `Escalation Resolved (${activeFollowUpCount}/${threshold} follow-ups)`
@@ -185,25 +176,15 @@ export default function EscalationBanner({
                 <button
                   type="button"
                   onClick={handleOpenSettings}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    fontSize: 11,
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 3,
-                  }}
+                  className="fu-escalation-rules-btn"
+                  aria-label="Configure escalation rules"
                 >
-                  <Settings2 style={{ width: 11, height: 11 }} />
+                  <Settings2 style={{ width: 12, height: 12 }} />
                   Rules
                 </button>
               </div>
 
-              <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '3px 0 0', lineHeight: 1.45 }}>
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 0', lineHeight: 1.5 }}>
                 {isResolved
                   ? 'Task is completed. Escalation alert is resolved.'
                   : isFailed
@@ -220,14 +201,16 @@ export default function EscalationBanner({
                     }`}
               </p>
             </div>
+          </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {(hasHistory || !isCompleted) && (
+            <div className="fu-escalation-actions">
               {hasHistory && (
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost fu-escalation-history-btn"
                   onClick={() => setShowHistory((v) => !v)}
-                  style={{ fontSize: 11.5, padding: '6px 10px', whiteSpace: 'nowrap' }}
+                  aria-expanded={showHistory}
                 >
                   <Clock style={{ width: 12, height: 12 }} />
                   History ({historyData?.history.length || 0})
@@ -238,17 +221,13 @@ export default function EscalationBanner({
               {!isCompleted && (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn fu-escalation-cta-btn"
                   onClick={() => openConfirm(isFailed)}
                   disabled={escalating}
                   style={{
-                    fontSize: 12,
-                    padding: '6px 12px',
-                    background: isFailed || !isSent ? 'var(--high)' : 'var(--bg-elevated)',
-                    borderColor: isFailed || !isSent ? 'var(--high)' : 'var(--border)',
-                    color: isFailed || !isSent ? '#fff' : 'var(--text-primary)',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
+                    background: isFailed || !isSent ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-elevated)',
+                    border: `1px solid ${isFailed || !isSent ? 'rgba(239, 68, 68, 0.32)' : 'var(--border)'}`,
+                    color: isFailed || !isSent ? 'var(--high)' : 'var(--text-primary)',
                   }}
                 >
                   {escalating ? (
@@ -269,7 +248,7 @@ export default function EscalationBanner({
                 </button>
               )}
             </div>
-          </div>
+          )}
 
           {showHistory && (
             <div
@@ -285,43 +264,67 @@ export default function EscalationBanner({
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Loading escalation history…</div>
               ) : (
                 historyData?.history.map((item) => {
-                  const statusColor =
-                    item.deliveryStatus === 'sent'
-                      ? 'var(--completed)'
-                      : item.deliveryStatus === 'failed' || item.deliveryStatus === 'not_configured'
-                      ? 'var(--high)'
-                      : 'var(--text-muted)';
+                  const isItemSent = item.deliveryStatus === 'sent';
+                  const isItemFailed = item.deliveryStatus === 'failed' || item.deliveryStatus === 'not_configured';
+                  const statusToneClass = isItemSent
+                    ? 'is-sent'
+                    : isItemFailed
+                    ? 'is-failed'
+                    : 'is-pending';
+                  const statusLabel =
+                    item.deliveryStatus === 'not_configured'
+                      ? 'Email not configured'
+                      : isItemSent
+                      ? 'Sent'
+                      : isItemFailed
+                      ? 'Failed'
+                      : item.deliveryStatus;
+                  const triggerLabel = item.triggerType === 'auto' ? 'Automatic' : 'Manual';
+
                   return (
-                    <div
-                      key={item._id}
-                      style={{
-                        fontSize: 11.5,
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 3,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 700, color: statusColor, textTransform: 'uppercase', fontSize: 10.5 }}>
-                          {item.triggerType} • {item.deliveryStatus === 'not_configured' ? 'SMTP Not Configured' : item.deliveryStatus}
-                        </span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                    <div key={item._id} className="fu-esc-history-item">
+                      <div className="fu-esc-history-top">
+                        <div className="fu-esc-history-badges">
+                          <span className={`fu-esc-status-pill ${statusToneClass}`}>
+                            {isItemSent ? (
+                              <CheckCircle2 style={{ width: 11, height: 11 }} />
+                            ) : isItemFailed ? (
+                              <MailWarning style={{ width: 11, height: 11 }} />
+                            ) : (
+                              <Clock style={{ width: 11, height: 11 }} />
+                            )}
+                            {statusLabel}
+                          </span>
+                          <span className="fu-esc-trigger-pill">{triggerLabel}</span>
+                        </div>
+                        <span className="fu-esc-history-time">
                           {item.createdAtIST || new Date(item.createdAt).toLocaleString()}
                         </span>
                       </div>
-                      <div style={{ color: 'var(--text-secondary)' }}>{item.reason}</div>
-                      {item.recipients?.to?.length > 0 && (
-                        <div style={{ color: 'var(--text-muted)', fontSize: 11, wordBreak: 'break-word' }}>
-                          To: {item.recipients.to.join(', ')}
-                          {item.recipients.cc?.length > 0 ? ` • CC: ${item.recipients.cc.join(', ')}` : ''}
+
+                      <div className="fu-esc-history-reason">{item.reason}</div>
+
+                      {(item.recipients?.to?.length > 0 || (item.recipients?.cc && item.recipients.cc.length > 0)) && (
+                        <div className="fu-esc-history-recipients">
+                          {item.recipients?.to?.length > 0 && (
+                            <div className="fu-esc-recipient-row">
+                              <span className="fu-esc-recipient-label">To:</span>
+                              <span className="fu-esc-recipient-val">{item.recipients.to.join(', ')}</span>
+                            </div>
+                          )}
+                          {item.recipients?.cc && item.recipients.cc.length > 0 && (
+                            <div className="fu-esc-recipient-row">
+                              <span className="fu-esc-recipient-label">CC:</span>
+                              <span className="fu-esc-recipient-val">{item.recipients.cc.join(', ')}</span>
+                            </div>
+                          )}
                         </div>
                       )}
+
                       {item.error && (
-                        <div style={{ color: 'var(--high)', fontSize: 11 }}>Error: {item.error}</div>
+                        <div className="fu-esc-history-error" role="alert">
+                          {item.error}
+                        </div>
                       )}
                     </div>
                   );
@@ -347,19 +350,10 @@ export default function EscalationBanner({
           <button
             type="button"
             onClick={handleOpenSettings}
-            style={{
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              fontSize: 11,
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-            }}
+            className="fu-escalation-rules-btn"
+            aria-label="Configure escalation rules"
           >
-            <Settings2 style={{ width: 11, height: 11 }} />
+            <Settings2 style={{ width: 12, height: 12 }} />
             Rules
           </button>
         </div>
