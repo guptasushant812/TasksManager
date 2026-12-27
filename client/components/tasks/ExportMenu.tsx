@@ -229,7 +229,7 @@ export default function ExportMenu({
         className={isPanel ? "fu-export-btn" : "task-export-btn"}
         onClick={() => setOpen(!open)}
         disabled={checking || exportingFormat !== null}
-        aria-label="Export tasks"
+        aria-label={isPanel ? 'Export task' : 'Export tasks'}
         aria-expanded={open}
         aria-haspopup="menu"
       >
@@ -251,12 +251,22 @@ export default function ExportMenu({
           <>
             <Download style={{ width: 14, height: 14, flexShrink: 0 }} />
             <span className={isPanel ? "fu-export-label" : undefined}>{checking ? 'Checking…' : 'Export'}</span>
-            {selectedIds.length > 0 && (
+            {!isPanel && selectedIds.length > 0 && (
               <span className="task-toolbar-badge">
                 {selectedIds.length}
               </span>
             )}
-            <ChevronDown style={{ width: 13, height: 13, opacity: 0.7, flexShrink: 0, marginLeft: -1 }} />
+            <ChevronDown
+              style={{
+                width: 13,
+                height: 13,
+                opacity: 0.7,
+                flexShrink: 0,
+                marginLeft: -1,
+                transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: 'transform 0.15s ease',
+              }}
+            />
           </>
         )}
       </button>
@@ -283,7 +293,7 @@ export default function ExportMenu({
             }}
             className="animate-slide-down"
           >
-            {selectedIds.length > 0 && (
+            {!isPanel && selectedIds.length > 0 && (
               <div
                 style={{
                   padding: '8px 14px',
