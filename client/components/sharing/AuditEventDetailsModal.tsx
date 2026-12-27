@@ -76,7 +76,6 @@ export default function AuditEventDetailsModal({
       className="share-modal-overlay"
       data-closing={isClosing ? 'true' : 'false'}
       style={{ zIndex: 1250 }}
-      onClick={onClose}
     >
       <div
         ref={dialogRef}

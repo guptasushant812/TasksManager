@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Check, Copy, Globe, RefreshCw } from 'lucide-react';
+import { Check, Copy, ExternalLink, Globe, RefreshCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { copyToClipboard } from '@/lib/sharingUtils';
 import { showSuccessToast } from '@/lib/toast';
@@ -49,8 +49,8 @@ export default function PublicLinkSection({
       await onRefreshAll();
       showSuccessToast(
         updated.isEnabled
-          ? 'Public Sharing enabled. Eligible links are active.'
-          : 'Public Sharing paused. Public and temporary links are disabled.'
+          ? 'Public sharing turned on.'
+          : 'Public sharing turned off.'
       );
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to update Public Sharing.');
@@ -68,7 +68,7 @@ export default function PublicLinkSection({
       onPublicUpdated(updated);
       setConfirmAction(null);
       await onRefreshAll();
-      showSuccessToast('Public link regenerated. Previous URL is now invalid.');
+      showSuccessToast('New public link created. The old link no longer works.');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to regenerate public link.');
     } finally {
@@ -92,8 +92,8 @@ export default function PublicLinkSection({
             </div>
             <p className="share-subsection-desc">
               {publicEnabled
-                ? 'Anyone with this permanent link can view your read-only board. Turning Public Sharing off pauses both this link and all Temporary Links.'
-                : 'Public Sharing is turned off. Both the permanent Public Link and all Temporary Links are paused. Private email recipients remain unaffected.'}
+                ? 'Anyone with this link can view your read-only board. Turning this off pauses both this link and all temporary links.'
+                : 'Public sharing is off. Public and temporary links are paused, while people invited by email can still view.'}
             </p>
           </div>
         </div>
@@ -120,53 +120,98 @@ export default function PublicLinkSection({
 
       {publicEnabled && publicLink && (
         <div className="share-card-enter share-public-url-panel">
-          <div className="share-url-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input
-              type="text"
-              readOnly
-              aria-label="Permanent public sharing URL"
-              className="input"
-              value={resolvedShareUrl}
-              onClick={(e) => (e.target as HTMLInputElement).select()}
-              style={{ flex: '1 1 240px', fontFamily: 'monospace', fontSize: 12.5 }}
-            />
-            <button
-              type="button"
-              disabled={!resolvedShareUrl || busy}
-              onClick={async () => {
-                if (resolvedShareUrl && (await copyToClipboard(resolvedShareUrl))) {
-                  setCopied(true);
-                  showSuccessToast('Public link copied to clipboard');
-                  setTimeout(() => setCopied(false), 2000);
-                }
-              }}
-              className="btn btn-primary"
-              style={{
-                background: 'var(--accent)',
-                color: '#000000',
-                fontWeight: 800,
-                gap: 6,
-              }}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? 'Copied' : 'Copy Link'}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirmAction('regenerate')}
-              className="btn btn-ghost"
-              style={{ gap: 5 }}
-            >
-              <RefreshCw size={13} />
-              Regenerate Link
-            </button>
-          </div>
-          {publicLink.lastRegeneratedAtIST && (
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              Last regenerated: {publicLink.lastRegeneratedAtIST}
+          <div
+            className="share-url-row"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div className="share-url-input-group">
+              <input
+                type="text"
+                readOnly
+                aria-label="Permanent public sharing URL"
+                value={resolvedShareUrl}
+                onClick={(e) => (e.target as HTMLInputElement).select()}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 30,
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  color: 'var(--accent)',
+                  fontFamily: 'monospace',
+                  fontSize: 12.5,
+                }}
+              />
+              <a
+                href={resolvedShareUrl || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open public link in new tab"
+                title="Open link"
+                className="share-url-preview-link"
+              >
+                <ExternalLink size={14} />
+              </a>
+              <button
+                type="button"
+                disabled={!resolvedShareUrl || busy}
+                onClick={async () => {
+                  if (resolvedShareUrl && (await copyToClipboard(resolvedShareUrl))) {
+                    setCopied(true);
+                    showSuccessToast('Link copied');
+                    setTimeout(() => setCopied(false), 2000);
+                  }
+                }}
+                className="btn btn-primary"
+                style={{
+                  background: 'var(--accent)',
+                  color: '#000000',
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  minHeight: 30,
+                  padding: '0 12px',
+                  gap: 5,
+                  borderRadius: 6,
+                }}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
             </div>
-          )}
+
+            <div className="share-public-meta-actions">
+              {publicLink.lastRegeneratedAtIST && (
+                <span
+                  title={`Last regenerated: ${publicLink.lastRegeneratedAtIST}`}
+                  style={{ fontSize: 12, color: 'var(--text-muted)' }}
+                >
+                  Updated {publicLink.lastRegeneratedAtIST.replace(/:\d{2}\s+(AM|PM)\s+IST$/i, ' $1')}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmAction('regenerate')}
+                className="btn btn-ghost"
+                style={{
+                  fontSize: 12.5,
+                  minHeight: 34,
+                  padding: '0 12px',
+                  gap: 5,
+                }}
+              >
+                <RefreshCw size={12} />
+                Regenerate
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -174,15 +219,15 @@ export default function PublicLinkSection({
         open={confirmAction !== null}
         title={
           confirmAction === 'disable'
-            ? 'Turn Off Public Sharing?'
-            : 'Regenerate Permanent Public Link?'
+            ? 'Turn off public sharing?'
+            : 'Create a new public link?'
         }
         description={
           confirmAction === 'disable'
-            ? 'Turning off Public Sharing pauses both the permanent Public Link and all Temporary Links, and signs out active public visitors. Re-enabling later restores only eligible, unexpired, non-revoked links. Private email recipients are unaffected.'
-            : 'The current permanent Public Link will stop working immediately and active visitors using it will be signed out.'
+            ? 'Public and temporary links will pause, and current public visitors will be signed out. People invited by email can still view.'
+            : 'The current link will stop working, and anyone using it will lose access.'
         }
-        confirmLabel={confirmAction === 'disable' ? 'Turn Off Public Sharing' : 'Regenerate Link'}
+        confirmLabel={confirmAction === 'disable' ? 'Turn off' : 'Create new link'}
         variant={confirmAction === 'disable' ? 'danger' : 'amber'}
         loading={busy}
         onConfirm={() => {

@@ -62,14 +62,11 @@ export default function ShareConfirmDialog({
         aria-describedby="share-confirm-desc"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: 440,
-          width: 'min(440px, calc(100vw - 24px))',
+          maxWidth: 420,
+          width: 'min(420px, calc(100vw - 24px))',
           margin: 'auto',
           padding: 0,
           overflow: 'hidden',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border)',
-          borderRadius: 'var(--radius-lg)',
         }}
       >
         <div
@@ -78,18 +75,28 @@ export default function ShareConfirmDialog({
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
-            padding: '14px 18px',
-            borderBottom: '1px solid var(--border)',
+            padding: '16px 20px 12px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <AlertTriangle
-              size={17}
-              style={{ color: isDanger ? 'var(--high)' : 'var(--medium)', flexShrink: 0 }}
-            />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                background: isDanger ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.14)',
+                color: isDanger ? 'var(--high)' : 'var(--medium)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AlertTriangle size={16} />
+            </div>
             <h3
               id="share-confirm-title"
-              style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}
+              style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: 'var(--text-primary)' }}
             >
               {title}
             </h3>
@@ -98,58 +105,48 @@ export default function ShareConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={loading}
-            aria-label="Close confirmation dialog"
+            aria-label="Close dialog"
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border)',
-              background: 'var(--bg-elevated)',
-              color: 'var(--text-secondary)',
+              width: 28,
+              height: 28,
+              borderRadius: 7,
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--text-muted)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              cursor: 'pointer',
+              cursor: loading ? 'not-allowed' : 'pointer',
+              flexShrink: 0,
             }}
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
-        <div style={{ padding: '16px 20px' }}>
-          <div
+        <div style={{ padding: '4px 20px 18px' }}>
+          <p
+            id="share-confirm-desc"
             style={{
-              padding: '12px 14px',
-              borderRadius: 'var(--radius-lg)',
-              background: isDanger ? 'var(--high-bg)' : 'rgba(245, 158, 11, 0.1)',
-              border: `1px solid ${
-                isDanger ? 'rgba(239, 68, 68, 0.35)' : 'rgba(245, 158, 11, 0.35)'
-              }`,
+              margin: 0,
+              fontSize: 13.5,
+              lineHeight: 1.55,
+              color: 'var(--text-secondary)',
             }}
           >
-            <p
-              id="share-confirm-desc"
-              style={{
-                margin: 0,
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              {description}
-            </p>
-          </div>
+            {description}
+          </p>
         </div>
 
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: 'flex-end',
             gap: 10,
             padding: '12px 20px',
-            borderTop: '1px solid var(--border)',
-            background: 'var(--bg-surface)',
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-elevated)',
           }}
         >
           <button
@@ -162,22 +159,11 @@ export default function ShareConfirmDialog({
           </button>
           <button
             type="button"
-            className={isDanger ? 'btn btn-danger' : 'btn btn-primary'}
+            className={`btn ${isDanger ? 'btn-danger' : 'share-btn-amber'}`}
             onClick={onConfirm}
             disabled={loading}
-            style={
-              isDanger
-                ? { fontWeight: 800, minHeight: 38, padding: '7px 16px' }
-                : {
-                    background: 'var(--accent)',
-                    color: '#000000',
-                    fontWeight: 800,
-                    minHeight: 38,
-                    padding: '7px 16px',
-                  }
-            }
           >
-            {loading ? 'Processing...' : confirmLabel}
+            {loading ? 'Please wait...' : confirmLabel}
           </button>
         </div>
       </div>

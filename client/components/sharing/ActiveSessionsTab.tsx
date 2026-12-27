@@ -13,6 +13,7 @@ import {
   Smartphone,
   Tablet,
   Users,
+  X,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { showSuccessToast } from '@/lib/toast';
@@ -275,6 +276,15 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
     };
   }, [fetchSessions]);
 
+  useEffect(() => {
+    if (confirmState?.kind !== 'block_shared') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) setConfirmState(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmState, busy]);
+
   const handleConfirm = async () => {
     if (!confirmState || busy) return;
     setBusy(true);
@@ -353,7 +363,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
             Active Sessions
           </h2>
           <p className="share-subsection-desc" style={{ margin: '2px 0 0' }}>
-            Live browser sessions grouped by owner logins, public visitors, and private recipients.
+            Open and recent sessions across your logins, public visitors, and invited people.
           </p>
         </div>
         <button
@@ -380,7 +390,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                 Owner Login Sessions ({ownerSessions.length})
               </h3>
               <p className="share-subsection-desc">
-                Authenticated workspace owner sessions. Your current session is always preserved when logging out others.
+                Your signed-in browsers. Logging out other sessions keeps this browser signed in.
               </p>
             </div>
           </div>
@@ -482,7 +492,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                 Public Visitor Sessions ({publicSessions.length})
               </h3>
               <p className="share-subsection-desc">
-                Active anonymous sessions on public or temporary sharing links.
+                Browsers viewing your public or temporary links.
               </p>
             </div>
           </div>
@@ -490,7 +500,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
 
         {publicSessions.length === 0 ? (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
-            No active public visitor sessions right now.
+            No public visitors right now.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -583,7 +593,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                 Private Recipient Sessions ({recipientSessions.length})
               </h3>
               <p className="share-subsection-desc">
-                Verified email recipients currently viewing the private status portal.
+                Invited people currently signed in with their email and PIN.
               </p>
             </div>
           </div>
@@ -591,7 +601,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
 
         {recipientSessions.length === 0 ? (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
-            No active private recipient sessions right now.
+            No invited people signed in right now.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -666,40 +676,94 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
       </section>
 
       {confirmState?.kind === 'block_shared' && (
-        <div className="app-dialog-overlay" onClick={() => !busy && setConfirmState(null)}>
-          <div className="app-dialog-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
-            <div className="app-dialog-accent-bar app-dialog-accent-danger" />
-            <div className="app-dialog-header">
-              <h3 className="app-dialog-title">Block Access on This Link?</h3>
+        <div className="share-modal-overlay" style={{ zIndex: 1300 }}>
+          <div
+            className="share-modal-box"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="block-access-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 430, width: 'min(430px, calc(100vw - 24px))', padding: 0, overflow: 'hidden' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 20px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'rgba(239, 68, 68, 0.12)',
+                    color: 'var(--high)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Ban size={16} />
+                </div>
+                <h3 id="block-access-title" style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Block access on this link?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !busy && setConfirmState(null)}
+                disabled={busy}
+                aria-label="Close dialog"
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 7,
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <X size={16} />
+              </button>
             </div>
-            <div className="app-dialog-body">
-              <p className="app-dialog-desc">
-                This will immediately terminate active sessions for this identity on this link and block future access until you unblock them. Other sharing links are unaffected.
+            <div style={{ padding: '4px 20px 18px' }}>
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
+                They will be signed out and blocked from opening this link until you unblock them. Other links will keep working.
               </p>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginTop: 10, color: 'var(--text-secondary)' }}>
+              <label
+                htmlFor="block-reason-input"
+                style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginTop: 14, color: 'var(--text-secondary)' }}
+              >
                 Reason (optional)
               </label>
               <input
+                id="block-reason-input"
                 type="text"
                 className="input"
-                placeholder="e.g. Repeated unauthorized attempts"
+                maxLength={200}
+                placeholder="e.g. Repeated unwanted attempts"
                 value={blockReason}
                 onChange={(e) => setBlockReason(e.target.value)}
                 style={{ width: '100%', marginTop: 6 }}
               />
             </div>
-            <div className="app-dialog-footer">
-              <button type="button" className="app-dialog-btn-cancel" onClick={() => setConfirmState(null)} disabled={busy}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, padding: '12px 20px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setConfirmState(null)}
+                disabled={busy}
+              >
                 Cancel
               </button>
               <button
                 type="button"
-                className="app-dialog-btn-action"
-                style={{ background: 'var(--high)', color: '#fff' }}
+                className="btn btn-danger"
                 onClick={() => void handleConfirm()}
                 disabled={busy}
               >
-                {busy ? 'Blocking…' : 'Block Access'}
+                {busy ? 'Blocking...' : 'Block access'}
               </button>
             </div>
           </div>
@@ -711,18 +775,18 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
           open
           title={
             confirmState.kind === 'revoke_other_owners'
-              ? 'Log Out All Other Owner Sessions?'
-              : 'Revoke Session?'
+              ? 'Log out other sessions?'
+              : 'Revoke this session?'
           }
           description={
             confirmState.kind === 'revoke_other_owners'
-              ? 'All other authenticated owner sessions will be signed out immediately. Your current session will remain active.'
+              ? 'Other sessions will be signed out. This session will stay active.'
               : confirmState.kind === 'revoke_owner'
-              ? 'That browser session will be signed out immediately and must enter the master passcode again.'
-              : 'This terminates only this session. The user can reopen the link if their permissions remain valid.'
+              ? 'That browser will be signed out and will need your passcode to sign back in.'
+              : 'This ends only this session. The visitor can reopen the link if their access is still active.'
           }
           confirmLabel={
-            confirmState.kind === 'revoke_other_owners' ? 'Log Out Others' : 'Revoke Session'
+            confirmState.kind === 'revoke_other_owners' ? 'Log out others' : 'Revoke session'
           }
           variant="danger"
           loading={busy}
