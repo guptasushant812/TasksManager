@@ -134,7 +134,11 @@ export default function PublicStatusTokenPage() {
       return false;
     }
 
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
+    if (!data) {
+      closePublicWithNotice(undefined, hasTasksRef.current);
+      return false;
+    }
     const normalized = normalizeTasksPayload(data);
     const nextTasksJson = JSON.stringify(normalized);
     if (nextTasksJson !== lastTasksJsonRef.current) {
@@ -170,7 +174,11 @@ export default function PublicStatusTokenPage() {
         return;
       }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!data) {
+        handleInvalidRecipientSession(undefined, undefined, hasTasksRef.current);
+        return;
+      }
       setErrorMessage(null);
       const normalized = normalizeTasksPayload(data);
       const nextTasksJson = JSON.stringify(normalized);
