@@ -584,10 +584,21 @@ export default function AiEngineConfig() {
         </div>
 
         <div className="ai-key-input-block">
-          <div className="ai-key-input-row">
+          <form
+            className="ai-key-input-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!isPrimaryDisabled) {
+                void handleSaveOrUpdateKey();
+              }
+            }}
+          >
             <div className="ai-input-wrap">
               <input
+                id={`ai-key-input-${activeProvider}`}
+                name={`aiKey_${activeProvider}`}
                 type={showKey ? 'text' : 'password'}
+                autoComplete="off"
                 value={currentInputValue}
                 onChange={(e) => handleKeyChange(e.target.value)}
                 placeholder={currentProviderMeta.placeholder}
@@ -656,7 +667,7 @@ export default function AiEngineConfig() {
                 </button>
               )}
             </div>
-          </div>
+          </form>
 
           <div className="ai-key-footer">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

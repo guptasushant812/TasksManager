@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
+import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 
 export interface ShareActionMenuItem {
   id: string;
@@ -18,6 +19,7 @@ interface ShareActionMenuProps {
 
 export default function ShareActionMenu({ label, items }: ShareActionMenuProps) {
   const [open, setOpen] = useState(false);
+  const { shouldRender: showMenu, isClosing: menuClosing } = useAnimatedPresence(open, 150);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -91,8 +93,14 @@ export default function ShareActionMenu({ label, items }: ShareActionMenuProps) 
         <MoreHorizontal size={16} />
       </button>
 
-      {open && (
-        <div ref={menuRef} role="menu" aria-label={label} className="share-action-menu-dropdown">
+      {showMenu && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={label}
+          className="share-action-menu-dropdown animate-slide-down"
+          data-closing={menuClosing ? 'true' : 'false'}
+        >
           {items.map((item) => (
             <button
               key={item.id}

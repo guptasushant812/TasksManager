@@ -230,6 +230,7 @@ export default function NotificationsPage() {
                     color: active ? '#fff' : 'var(--text-secondary)',
                     border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
                     cursor: 'pointer',
+                    transition: 'background-color 0.18s var(--ease-out), color 0.18s var(--ease-out), border-color 0.18s var(--ease-out)',
                   }}
                 >
                   {tab.label}
@@ -287,6 +288,7 @@ export default function NotificationsPage() {
                         borderTop: idx === 0 ? 'none' : '1px solid var(--border-subtle)',
                         background: item.isRead ? 'transparent' : 'rgba(99, 102, 241, 0.05)',
                         flexWrap: 'wrap',
+                        transition: 'background-color 0.18s var(--ease-out)',
                       }}
                     >
                       <Link
@@ -301,6 +303,8 @@ export default function NotificationsPage() {
                           flex: '1 1 280px',
                           minWidth: 0,
                           textDecoration: 'none',
+                          cursor: 'pointer',
+                          transition: 'opacity 0.16s var(--ease-out)',
                         }}
                       >
                         <span

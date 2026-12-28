@@ -140,6 +140,7 @@ export default function FollowUpCard({
             cursor: 'pointer',
             display: 'block',
             width: '100%',
+            transition: 'color 0.16s var(--ease-out)',
           }}
         >
           {task.title}

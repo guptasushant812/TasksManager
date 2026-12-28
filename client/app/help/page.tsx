@@ -488,6 +488,8 @@ export default function HelpPage() {
             <div className="help-search-box">
               <Search size={16} className="help-search-icon" />
               <input
+                id="help-search-input"
+                name="helpSearch"
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}

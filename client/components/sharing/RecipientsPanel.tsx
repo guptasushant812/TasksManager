@@ -94,6 +94,8 @@ export default function RecipientsPanel({
               }}
             />
             <input
+              id="recipients-search-input"
+              name="recipientsSearch"
               type="text"
               aria-label="Search people with access"
               className="input"

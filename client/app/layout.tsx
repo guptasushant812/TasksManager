@@ -239,7 +239,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PasswordGate>
           <TaskProvider>
             <Sidebar />
-            <div className="scroll-area" style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100dvh', overflowY: 'auto', minWidth: 0 }}>
+            <div className="scroll-area" style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100dvh', overflowX: 'hidden', overflowY: 'auto', minWidth: 0 }}>
               {children}
             </div>
             <ToastContainer />

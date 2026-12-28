@@ -676,7 +676,7 @@ export default function SettingsPage() {
                             padding: '16px',
                             textAlign: 'left',
                             position: 'relative',
-                            transition: 'all 0.2s ease',
+                            transition: 'background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out)',
                           }}
                         >
                           <div className="settings-theme-card-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
@@ -879,7 +879,7 @@ export default function SettingsPage() {
                             border: `1px solid ${localSettings.enabled ? 'var(--accent)' : 'var(--border)'}`,
                             position: 'relative',
                             cursor: 'pointer',
-                            transition: 'all 0.2s',
+                            transition: 'background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out)',
                           }}
                         >
                           <div style={{
@@ -913,6 +913,9 @@ export default function SettingsPage() {
                       </div>
                       <div className="settings-row-action">
                         <input
+                          id="escalation-threshold-input"
+                          name="escalationThreshold"
+                          aria-label="Escalation follow-up threshold"
                           type="number"
                           min="1"
                           max="20"
@@ -1034,7 +1037,7 @@ export default function SettingsPage() {
                           border: `1px solid ${notifPreferences.overdueAlerts ? 'var(--accent)' : 'var(--border)'}`,
                           position: 'relative',
                           cursor: 'pointer',
-                          transition: 'all 0.2s',
+                          transition: 'background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out)',
                         }}
                       >
                         <div style={{
@@ -1077,7 +1080,7 @@ export default function SettingsPage() {
                           border: `1px solid ${notifPreferences.escalationAlerts ? 'var(--accent)' : 'var(--border)'}`,
                           position: 'relative',
                           cursor: 'pointer',
-                          transition: 'all 0.2s',
+                          transition: 'background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out)',
                         }}
                       >
                         <div style={{
@@ -1120,7 +1123,7 @@ export default function SettingsPage() {
                           border: `1px solid ${notifPreferences.soundAlerts ? 'var(--accent)' : 'var(--border)'}`,
                           position: 'relative',
                           cursor: 'pointer',
-                          transition: 'all 0.2s',
+                          transition: 'background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out)',
                         }}
                       >
                         <div style={{
@@ -1158,6 +1161,8 @@ export default function SettingsPage() {
                     </div>
                     <div className="settings-row-action" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <select
+                        id="notification-tone-select"
+                        name="notificationTone"
                         className="input"
                         aria-label="Notification Tone"
                         value={notifPreferences.soundTone || 'chime'}
@@ -1214,7 +1219,7 @@ export default function SettingsPage() {
                           border: `1px solid ${notifPreferences.desktopAlerts ? 'var(--accent)' : 'var(--border)'}`,
                           position: 'relative',
                           cursor: 'pointer',
-                          transition: 'all 0.2s',
+                          transition: 'background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out)',
                         }}
                       >
                         <div style={{
@@ -1294,6 +1299,9 @@ export default function SettingsPage() {
                     >
                       <div className="settings-password-input-wrap">
                         <input
+                          id="settings-new-password"
+                          name="newPassword"
+                          aria-label="New passcode"
                           type={showPassword ? "text" : "password"}
                           placeholder="New password (min 4 characters)…"
                           className="input"
@@ -1330,6 +1338,9 @@ export default function SettingsPage() {
 
                       <div className="settings-password-input-wrap">
                         <input
+                          id="settings-confirm-password"
+                          name="confirmPassword"
+                          aria-label="Confirm new passcode"
                           type={showConfirmPassword ? "text" : "password"}
                           placeholder="Confirm new password…"
                           className="input"
@@ -1409,6 +1420,9 @@ export default function SettingsPage() {
                     </div>
                     <div className="settings-row-action">
                       <select
+                        id="auto-lock-timeout-select"
+                        name="autoLockTimeout"
+                        aria-label="Auto-lock inactivity timeout"
                         className="input"
                         style={{ width: 'min(200px, 100%)', fontSize: 14, padding: '8px 12px' }}
                         value={selectedTimeoutMs.toString()}

@@ -132,6 +132,8 @@ export default function PublicLinkSection({
           >
             <div className="share-url-input-group">
               <input
+                id="public-sharing-url"
+                name="publicSharingUrl"
                 type="text"
                 readOnly
                 aria-label="Permanent public sharing URL"

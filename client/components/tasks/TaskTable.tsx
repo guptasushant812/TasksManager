@@ -1606,6 +1606,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                 <PaginationBtn
                   disabled={pagination.page === 1}
+                  ariaLabel="Previous page"
                   onClick={() => onFiltersChange({ page: Math.max(1, pagination.page - 1) })}
                 >
                   <ChevronLeft style={{ width: 14, height: 14 }} />
@@ -1633,6 +1634,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
 
                 <PaginationBtn
                   disabled={pagination.page === pagination.pages}
+                  ariaLabel="Next page"
                   onClick={() => onFiltersChange({ page: Math.min(pagination.pages, pagination.page + 1) })}
                 >
                   <ChevronRight style={{ width: 14, height: 14 }} />
@@ -1919,10 +1921,13 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
   );
 }
 
-function PaginationBtn({ children, active, disabled, onClick }: { children: React.ReactNode; active?: boolean; disabled?: boolean; onClick?: () => void }) {
+function PaginationBtn({ children, active, disabled, ariaLabel, onClick }: { children: React.ReactNode; active?: boolean; disabled?: boolean; ariaLabel?: string; onClick?: () => void }) {
   return (
     <button
-      className={`task-pagination-btn brutalist-hover ${active ? 'active' : ''}`}
+      type="button"
+      aria-label={ariaLabel}
+      aria-current={active ? 'page' : undefined}
+      className={`task-pagination-btn ${!disabled ? 'brutalist-hover ' : ''}${active ? 'active' : ''}`}
       onClick={onClick}
       disabled={disabled}
       style={{

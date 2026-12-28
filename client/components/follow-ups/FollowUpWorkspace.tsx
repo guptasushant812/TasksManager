@@ -1035,7 +1035,8 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
             </span>
             <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
               <button
-                className="btn btn-ghost"
+                type="button"
+                className="btn btn-ghost task-pagination-btn"
                 disabled={pagination.page === 1}
                 onClick={() => onFiltersChange({ page: Math.max(1, pagination.page - 1) })}
                 style={{ padding: '4px 8px', minWidth: 32, height: 32 }}
@@ -1061,7 +1062,9 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
                 return (
                   <button
                     key={p}
-                    className={`btn ${isActive ? 'btn-primary' : 'btn-ghost'}`}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`btn task-pagination-btn ${isActive ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => onFiltersChange({ page: p })}
                     style={{
                       padding: '2px 8px',
@@ -1077,7 +1080,8 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
               })}
 
               <button
-                className="btn btn-ghost"
+                type="button"
+                className="btn btn-ghost task-pagination-btn"
                 disabled={pagination.page === pagination.pages}
                 onClick={() => onFiltersChange({ page: Math.min(pagination.pages, pagination.page + 1) })}
                 style={{ padding: '4px 8px', minWidth: 32, height: 32 }}

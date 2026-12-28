@@ -18,6 +18,7 @@ export default function ToastContainer() {
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextIdRef = useRef(1);
+  const durationRef = useRef(DEFAULT_DURATION_MS);
 
   const clearTimers = useCallback(() => {
     if (dismissTimerRef.current) {
@@ -39,6 +40,20 @@ export default function ToastContainer() {
     }, EXIT_DURATION_MS);
   }, [clearTimers]);
 
+  const pauseAutoDismiss = useCallback(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+  }, []);
+
+  const resumeAutoDismiss = useCallback(() => {
+    if (!toast || toast.closing || dismissTimerRef.current) return;
+    dismissTimerRef.current = setTimeout(() => {
+      dismiss();
+    }, durationRef.current);
+  }, [toast, dismiss]);
+
   useEffect(() => {
     const handleToast = (e: Event) => {
       const detail = (e as CustomEvent<ToastPayload>).detail;
@@ -48,6 +63,7 @@ export default function ToastContainer() {
       const id = nextIdRef.current++;
       const variant: ToastVariant = detail.variant || 'success';
       const duration = detail.durationMs ?? DEFAULT_DURATION_MS;
+      durationRef.current = duration;
 
       setToast({ id, message: detail.message, variant, closing: false });
       dismissTimerRef.current = setTimeout(() => {
@@ -85,6 +101,10 @@ export default function ToastContainer() {
       data-closing={toast.closing ? 'true' : 'false'}
       role={toast.variant === 'error' ? 'alert' : 'status'}
       aria-live={toast.variant === 'error' ? 'assertive' : 'polite'}
+      onMouseEnter={pauseAutoDismiss}
+      onMouseLeave={resumeAutoDismiss}
+      onFocus={pauseAutoDismiss}
+      onBlur={resumeAutoDismiss}
     >
       <div className="app-toast-icon">
         <Icon style={{ width: 16, height: 16 }} />

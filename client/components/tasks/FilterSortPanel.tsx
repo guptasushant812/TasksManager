@@ -223,7 +223,7 @@ export default function FilterSortPanel({ filters, onFiltersChange, onClose }: F
           </button>
         </div>
 
-        <div className="filter-sort-body">
+        <div className="filter-sort-body scroll-area">
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <label className="label" style={{ margin: 0 }}>Priority</label>

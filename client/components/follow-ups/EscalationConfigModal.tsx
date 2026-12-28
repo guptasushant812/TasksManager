@@ -191,6 +191,7 @@ export default function EscalationConfigModal({ onClose, onSaved }: EscalationCo
             flexDirection: 'column',
             gap: 16,
             overflowY: 'auto',
+            overscrollBehavior: 'contain',
             flex: 1,
           }}
         >

@@ -92,6 +92,7 @@ const TaskRow = memo(function TaskRow({ task, index, selected, selectMode, follo
                 background: fuOverdue ? 'rgba(239,68,68,0.12)' : 'var(--bg-secondary)',
                 color: fuOverdue ? 'var(--high)' : 'var(--text-muted)',
                 border: `1px solid ${fuOverdue ? 'rgba(239,68,68,0.25)' : 'var(--border-subtle)'}`,
+                cursor: 'help',
               }}
               title={fuOverdue ? 'Overdue follow-up response pending' : `${fuCount} follow-up logs recorded`}
             >
@@ -110,6 +111,7 @@ const TaskRow = memo(function TaskRow({ task, index, selected, selectMode, follo
                 background: 'rgba(239,68,68,0.12)',
                 color: 'var(--high)',
                 border: '1px solid rgba(239,68,68,0.25)',
+                cursor: 'help',
               }}
               title="Task is past due"
             >

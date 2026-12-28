@@ -45,6 +45,8 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+  const profileTriggerRef = useRef<HTMLButtonElement>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement>(null);
   const prevAlertsCountRef = useRef<number | null>(null);
 
   const taskContext = useTaskContext();
@@ -161,8 +163,14 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
     }
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setNotifOpen(false);
-        setProfileOpen(false);
+        if (notifOpen) {
+          setNotifOpen(false);
+          notifTriggerRef.current?.focus();
+        }
+        if (profileOpen) {
+          setProfileOpen(false);
+          profileTriggerRef.current?.focus();
+        }
       }
     }
     if (profileOpen || notifOpen) {
@@ -212,6 +220,7 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
           <div className="header-utility-group">
             <div ref={notifRef} className="header-notif-wrapper">
               <button
+                ref={notifTriggerRef}
                 type="button"
                 className={`header-btn header-notif-btn ${notifOpen ? 'is-open' : ''}`}
                 onClick={toggleNotifOpen}
@@ -254,10 +263,13 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
 
             <div ref={profileRef} style={{ position: 'relative' }}>
             <button
+              ref={profileTriggerRef}
               type="button"
               className={`header-btn header-user-btn ${profileOpen ? 'is-open' : ''}`}
               onClick={() => setProfileOpen(!profileOpen)}
               aria-label="User menu"
+              aria-haspopup="menu"
+              aria-expanded={profileOpen}
             >
               SG
             </button>
@@ -302,7 +314,7 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
                       fontSize: 13,
                       fontWeight: 500,
                       textAlign: 'left',
-                      transition: 'all 0.15s ease',
+                      transition: 'background-color 0.15s var(--ease-out), color 0.15s var(--ease-out)',
                     }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.background = 'var(--bg-hover)';
@@ -338,7 +350,7 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
                     fontSize: 13,
                     fontWeight: 500,
                     textAlign: 'left',
-                    transition: 'all 0.15s ease',
+                    transition: 'background-color 0.15s var(--ease-out), color 0.15s var(--ease-out)',
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.background = 'var(--bg-hover)';
@@ -378,7 +390,7 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
                     fontSize: 13,
                     fontWeight: 500,
                     textAlign: 'left',
-                    transition: 'all 0.15s ease',
+                    transition: 'background-color 0.15s var(--ease-out)',
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.background = 'var(--high-bg)';

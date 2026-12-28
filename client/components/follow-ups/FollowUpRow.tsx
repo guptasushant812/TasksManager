@@ -54,7 +54,7 @@ export default function FollowUpRow({
         borderBottom: '1px solid var(--border-subtle)',
       }}
     >
-      <td style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'center', padding: '12px 14px' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'center', padding: '12px 10px' }}>
         {selectMode ? (
           <input
             type="checkbox"
@@ -70,7 +70,7 @@ export default function FollowUpRow({
         )}
       </td>
 
-      <td style={{ minWidth: 200, maxWidth: 280, padding: '12px 14px' }}>
+      <td style={{ minWidth: 125, maxWidth: 280, padding: '12px 10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
           <span
             style={{
@@ -118,6 +118,7 @@ export default function FollowUpRow({
             cursor: 'pointer',
             display: 'block',
             width: '100%',
+            transition: 'color 0.16s var(--ease-out)',
           }}
           className="hover-underline"
           title={`Click to open follow-up history for ${task.title}`}
@@ -133,7 +134,7 @@ export default function FollowUpRow({
         )}
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap', padding: '12px 14px' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', padding: '12px 10px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
           <span
             style={{
@@ -165,6 +166,7 @@ export default function FollowUpRow({
                 background: 'rgba(239, 68, 68, 0.12)',
                 color: 'var(--high)',
                 border: '1px solid rgba(239, 68, 68, 0.25)',
+                cursor: 'help',
               }}
               title="Escalation threshold reached"
             >
@@ -175,7 +177,7 @@ export default function FollowUpRow({
         </div>
       </td>
 
-      <td style={{ minWidth: 200, maxWidth: 300, padding: '12px 14px' }}>
+      <td style={{ minWidth: 125, maxWidth: 300, padding: '12px 10px' }}>
         {count > 0 && (summary?.lastCommunicated || summary?.lastDate) ? (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
@@ -234,7 +236,7 @@ export default function FollowUpRow({
         )}
       </td>
 
-      <td style={{ minWidth: 160, maxWidth: 240, padding: '12px 14px' }}>
+      <td style={{ minWidth: 105, maxWidth: 240, padding: '12px 10px' }}>
         {nextAction || nextDate ? (
           <div>
             {nextAction && (
@@ -306,7 +308,7 @@ export default function FollowUpRow({
         )}
       </td>
 
-      <td style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'right', padding: '12px 14px' }}>
+      <td style={{ width: '1%', whiteSpace: 'nowrap', textAlign: 'right', padding: '12px 10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
           <button
             type="button"
