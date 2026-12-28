@@ -103,7 +103,7 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --scrollbar-size: 9px;
-  --scrollbar-track: rgba(255, 255, 255, 0.04);
+  --scrollbar-track: rgba(6, 7, 12, 0.9);
   --scrollbar-thumb: rgba(148, 163, 184, 0.38);
   --scrollbar-thumb-hover: rgba(16, 185, 129, 0.65);
   --scrollbar-thumb-active: rgba(0, 255, 157, 0.85);
@@ -610,13 +610,6 @@ h6 {
 /* Scrollbar utility and token-driven defaults */
 .scroll-area {
   scrollbar-gutter: stable;
-  overscroll-behavior: contain;
-}
-
-.scroll-area--x {
-  scrollbar-gutter: auto;
-  overscroll-behavior-x: contain;
-  overscroll-behavior-y: auto;
 }
 
 .scroll-area--compact {
@@ -791,18 +784,8 @@ html:not(.dark) .brutalist-hover:active {
 .page-layout {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.page-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
+  min-height: 100%;
+  flex-shrink: 0;
 }
 
 .page-content {
@@ -6149,7 +6132,6 @@ html:not(.dark) .label {
 /* ── Unified Header Design System ────────────────────────────────────────── */
 .app-header {
   height: 64px;
-  flex-shrink: 0;
   border-bottom: var(--border-width-layout) solid var(--border);
   background: var(--bg-surface);
   backdrop-filter: blur(12px);
@@ -9346,7 +9328,14 @@ body {
 .task-table-scroll {
   width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-gutter: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.fu-desktop-table {
+  overflow-y: hidden;
+  scrollbar-gutter: auto;
 }
 
 /* Edge gradient hint on scrollable tables when overflowing */

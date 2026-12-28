@@ -111,7 +111,6 @@ export default function SharingPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
-      <div className="page-scroll scroll-area">
       <main className="page-content share-workspace">
         <SharingOverviewBar
           loading={loading}
@@ -396,7 +395,6 @@ export default function SharingPage() {
           />
         </div>
       </main>
-      </div>
     </div>
   );
 }

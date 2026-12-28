@@ -101,7 +101,6 @@ function FollowUpsPageContent() {
     <div className="page-layout">
       <Header filters={localFilters} onTaskCreated={handleTaskCreated} />
 
-      <div className="page-scroll scroll-area">
       <main className="page-content">
         <div className="page-header" style={{ marginBottom: 16 }}>
           <div>
@@ -135,7 +134,6 @@ function FollowUpsPageContent() {
           />
         </section>
       </main>
-      </div>
     </div>
   );
 }

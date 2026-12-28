@@ -36,7 +36,6 @@ export default function DashboardPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
-      <div className="page-scroll scroll-area">
       <main className="page-content">
         <div className="page-header">
           <div>
@@ -87,7 +86,6 @@ export default function DashboardPage() {
           />
         </section>
       </main>
-      </div>
     </div>
   );
 }

@@ -912,7 +912,7 @@ export default function FollowUpWorkspace({ filters, onFiltersChange, refreshKey
           })()
         ) : (
           <>
-            <div className="fu-desktop-table scroll-area scroll-area--x" style={{ overflowX: 'auto' }}>
+            <div className="fu-desktop-table scroll-area" style={{ overflowX: 'auto' }}>
               <table className="task-table fu-table">
                 <thead>
                   <tr>
