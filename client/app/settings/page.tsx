@@ -492,6 +492,7 @@ export default function SettingsPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
+      <div className="page-scroll scroll-area">
       <main className="page-content" style={{ maxWidth: 1100 }}>
         <div className="settings-layout">
 
@@ -1468,6 +1469,7 @@ export default function SettingsPage() {
           </section>
         </div>
       </main>
+      </div>
 
       {/* Theme Confirmation Modal (Responsive dialog) */}
       {pendingTheme && (() => {

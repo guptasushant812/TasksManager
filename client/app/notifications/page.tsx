@@ -108,6 +108,7 @@ export default function NotificationsPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
+      <div className="page-scroll scroll-area">
       <main className="page-content" style={{ maxWidth: 960 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div
@@ -430,6 +431,7 @@ export default function NotificationsPage() {
           )}
         </div>
       </main>
+      </div>
 
       {confirmClearOpen && (
         <div className="app-dialog-overlay" onClick={() => !busyAction && setConfirmClearOpen(false)}>

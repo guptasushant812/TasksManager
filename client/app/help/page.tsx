@@ -473,6 +473,7 @@ export default function HelpPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
+      <div className="page-scroll scroll-area">
       <main className="page-content">
         <div className="help-hub-wrap">
           <header className="help-hero">
@@ -787,6 +788,7 @@ export default function HelpPage() {
           </footer>
         </div>
       </main>
+      </div>
     </div>
   );
 }

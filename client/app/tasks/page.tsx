@@ -87,6 +87,7 @@ function TasksPageContent() {
     <div className="page-layout">
       <Header filters={taskFilters} onTaskCreated={handleTaskCreated} />
 
+      <div className="page-scroll scroll-area">
       <main className="page-content">
         <div className="page-header">
           <div>
@@ -116,6 +117,7 @@ function TasksPageContent() {
           />
         </section>
       </main>
+      </div>
     </div>
   );
 }
