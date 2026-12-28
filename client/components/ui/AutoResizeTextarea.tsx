@@ -186,7 +186,7 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
           adjustHeight();
           onInput?.(e);
         }}
-        className={`input auto-grow-textarea ${className}`}
+        className={`input auto-grow-textarea scroll-area scroll-area--compact ${className}`}
         style={{
           minHeight: `${minPx}px`,
           maxHeight: `${maxPx}px`,

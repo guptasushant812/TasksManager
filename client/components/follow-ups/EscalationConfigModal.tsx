@@ -184,6 +184,7 @@ export default function EscalationConfigModal({ onClose, onSaved }: EscalationCo
         </div>
 
         <div
+          className="scroll-area"
           style={{
             padding: '20px 22px',
             display: 'flex',

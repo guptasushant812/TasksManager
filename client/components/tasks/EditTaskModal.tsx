@@ -1159,7 +1159,7 @@ export default function EditTaskModal({ task, onClose, onSaved }: EditTaskModalP
           </button>
         </div>
 
-        <div ref={contentScrollRef} className="modal-body-content" style={{ padding: '16px 24px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <div ref={contentScrollRef} className="modal-body-content scroll-area" style={{ padding: '16px 24px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
 
           {aiError && (
             <div role="alert" style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--high-bg)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--high)' }}>

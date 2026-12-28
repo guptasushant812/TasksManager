@@ -424,7 +424,7 @@ export default function CreateShareModal({
         {result ? (
           <>
             <div
-              className="share-modal-body ai-modal-content-scroll"
+              className="share-modal-body ai-modal-content-scroll scroll-area"
               style={{
                 flex: 1,
                 minHeight: 0,
@@ -577,7 +577,7 @@ export default function CreateShareModal({
             style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
           >
             <div
-              className="share-modal-body ai-modal-content-scroll"
+              className="share-modal-body ai-modal-content-scroll scroll-area"
               style={{
                 flex: 1,
                 minHeight: 0,

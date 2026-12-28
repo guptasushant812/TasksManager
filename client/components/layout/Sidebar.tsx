@@ -176,7 +176,7 @@ export default function Sidebar() {
         aria-modal={isMobileDrawer && mobileOpen ? true : undefined}
         aria-hidden={isClosedMobileDrawer ? true : undefined}
         inert={isClosedMobileDrawer ? true : undefined}
-        className={`app-sidebar fixed inset-y-0 left-0 z-[70] transform lg:relative lg:translate-x-0 ${
+        className={`app-sidebar scroll-area fixed inset-y-0 left-0 z-[70] transform lg:relative lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -235,7 +235,7 @@ export default function Sidebar() {
           </button>
         </div>
 
-        <div className="app-sidebar-nav">
+        <div className="app-sidebar-nav scroll-area">
           <div className="app-sidebar-eyebrow">
             Navigation
           </div>

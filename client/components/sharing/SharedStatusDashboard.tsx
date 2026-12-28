@@ -447,7 +447,7 @@ export default function SharedStatusDashboard({
           </div>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 12px', display: 'flex', flexDirection: 'column' }}>
+        <div className="scroll-area" style={{ flex: 1, overflowY: 'auto', padding: '20px 12px', display: 'flex', flexDirection: 'column' }}>
           <div className="public-sidebar-overview">
             <div className="public-sidebar-overview-header">
               <span className="overview-title">Today&apos;s Date</span>

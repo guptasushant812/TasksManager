@@ -216,7 +216,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
         aria-label={`Follow-Up History for ${task.taskId}`}
       >
         <div className="fu-panel-body">
-          <aside className="fu-panel-sidebar">
+          <aside className="fu-panel-sidebar scroll-area">
             <div className="fu-sidebar-nav-row">
               <button
                 type="button"
@@ -336,7 +336,7 @@ export default function FollowUpPanel({ task, onClose, onTaskUpdated, initialAdd
             </button>
           </aside>
 
-          <div className="fu-panel-main">
+          <div className="fu-panel-main scroll-area">
             {error && (
               <div
                 role="alert"

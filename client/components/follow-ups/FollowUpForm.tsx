@@ -294,7 +294,7 @@ export default function FollowUpForm({ defaultContactPerson, editingFollowUp, on
           </button>
         </div>
 
-        <div ref={bodyRef} className="fu-modal-body">
+        <div ref={bodyRef} className="fu-modal-body scroll-area">
           <div className="fu-modal-grid">
             <div className="fu-field-group">
               <label className="label" htmlFor="fu-date">

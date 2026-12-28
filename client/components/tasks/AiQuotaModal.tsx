@@ -170,6 +170,7 @@ export default function AiQuotaModal({
         </div>
 
         <div
+          className="scroll-area"
           style={{
             padding: '20px 22px',
             overflowY: 'auto',

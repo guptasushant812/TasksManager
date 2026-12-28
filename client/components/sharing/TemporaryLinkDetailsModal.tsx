@@ -271,7 +271,7 @@ export default function TemporaryLinkDetailsModal({
         </div>
 
         <div
-          className="share-modal-body ai-modal-content-scroll"
+          className="share-modal-body ai-modal-content-scroll scroll-area"
           style={{
             flex: 1,
             minHeight: 0,

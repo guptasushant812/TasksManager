@@ -264,7 +264,7 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
 
             {showProfileDropdown && (
               <div
-                className="header-profile-dropdown animate-slide-down"
+                className="header-profile-dropdown scroll-area animate-slide-down"
                 data-closing={profileClosing ? 'true' : 'false'}
                 style={{
                   position: 'absolute',

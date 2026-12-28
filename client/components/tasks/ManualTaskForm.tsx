@@ -793,7 +793,7 @@ export default function ManualTaskForm({ defaultFilters, initialDrafts, onSaved,
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1, overflow: 'hidden', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
       <div 
-        className="manual-task-form-body" 
+        className="manual-task-form-body scroll-area" 
         style={{ 
           flex: 1, 
           minHeight: 0, 

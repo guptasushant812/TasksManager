@@ -102,6 +102,13 @@
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
+  --scrollbar-size: 9px;
+  --scrollbar-track: rgba(255, 255, 255, 0.04);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.38);
+  --scrollbar-thumb-hover: rgba(16, 185, 129, 0.65);
+  --scrollbar-thumb-active: rgba(0, 255, 157, 0.85);
+  --scrollbar-thumb-glow: 0 0 8px rgba(16, 185, 129, 0.35);
+  --scrollbar-radius: 9999px;
 }
 
 html[data-theme="dark"] body {
@@ -189,6 +196,14 @@ html[data-theme="dark"] .card {
   --shadow-taste-md: 0 8px 24px -4px rgba(45, 41, 38, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --shadow-taste-lg: 0 16px 36px -8px rgba(45, 41, 38, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --sheen-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --scrollbar-size: 8px;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #cfc8ba;
+  --scrollbar-thumb-hover: #b3aa99;
+  --scrollbar-thumb-active: #8c857b;
+  --scrollbar-thumb-glow: none;
+  --scrollbar-radius: 9999px;
 }
 
 html[data-theme="kanso"] body {
@@ -330,19 +345,6 @@ html[data-theme="kanso"] .header-btn-new-task:active {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 1px 3px rgba(0, 0, 0, 0.5) !important;
   transform: translateY(0.5px) scale(0.975) !important;
   filter: none !important;
-}
-
-[data-theme="kanso"] ::-webkit-scrollbar-track {
-  background: rgba(45, 41, 38, 0.03);
-}
-
-[data-theme="kanso"] ::-webkit-scrollbar-thumb {
-  background-color: rgba(45, 41, 38, 0.2);
-  border-radius: 9999px;
-}
-
-[data-theme="kanso"] ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(45, 41, 38, 0.35);
 }
 
 [data-theme="kanso"] .summary-card.active-inprogress {
@@ -605,20 +607,71 @@ h6 {
   line-height: 1.35;
 }
 
-/* ─── Scrollbar ───────────────────────────────────────────────────────────── */
+/* Scrollbar utility and token-driven defaults */
+.scroll-area {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.scroll-area--x {
+  scrollbar-gutter: auto;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+}
+
+.scroll-area--compact {
+  --scrollbar-size: 6px;
+}
+
+/* Apply standard properties only where ::-webkit-scrollbar is unsupported so Chromium keeps pill/glow styling */
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
+.scroll-area::-webkit-scrollbar,
 ::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 
+.scroll-area::-webkit-scrollbar-track,
 ::-webkit-scrollbar-track {
-  background: var(--bg-base);
-  border-left: 4px solid #000;
+  background: var(--scrollbar-track);
+  border-radius: var(--scrollbar-radius);
 }
 
+.scroll-area::-webkit-scrollbar-thumb,
 ::-webkit-scrollbar-thumb {
-  background: #000;
-  border: 2px solid var(--bg-base);
+  background-color: var(--scrollbar-thumb);
+  border-radius: var(--scrollbar-radius);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scroll-area::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb {
+    transition: background-color 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.scroll-area::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+  box-shadow: var(--scrollbar-thumb-glow);
+}
+
+.scroll-area::-webkit-scrollbar-thumb:active,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
+}
+
+.scroll-area::-webkit-scrollbar-corner,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::selection {
@@ -3162,8 +3215,6 @@ textarea.input,
   resize: vertical;
   line-height: 1.5;
   overflow-x: auto !important;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(140, 140, 160, 0.5) transparent;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: break-word;
@@ -3175,72 +3226,6 @@ textarea.input,
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
-}
-
-.dark textarea,
-.dark textarea.input,
-.dark .auto-grow-textarea,
-.dark .textarea {
-  scrollbar-color: rgba(16, 185, 129, 0.35) rgba(255, 255, 255, 0.04);
-}
-
-textarea::-webkit-scrollbar,
-textarea.input::-webkit-scrollbar,
-.auto-grow-textarea::-webkit-scrollbar,
-.textarea::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-textarea::-webkit-scrollbar-track,
-textarea.input::-webkit-scrollbar-track,
-.auto-grow-textarea::-webkit-scrollbar-track,
-.textarea::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.04);
-  border-radius: 9999px;
-}
-
-.dark textarea::-webkit-scrollbar-track,
-.dark textarea.input::-webkit-scrollbar-track,
-.dark .auto-grow-textarea::-webkit-scrollbar-track,
-.dark .textarea::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-textarea::-webkit-scrollbar-thumb,
-textarea.input::-webkit-scrollbar-thumb,
-.auto-grow-textarea::-webkit-scrollbar-thumb,
-.textarea::-webkit-scrollbar-thumb {
-  background-color: rgba(140, 140, 160, 0.5);
-  border-radius: 9999px;
-}
-
-textarea::-webkit-scrollbar-thumb:hover,
-textarea.input::-webkit-scrollbar-thumb:hover,
-.auto-grow-textarea::-webkit-scrollbar-thumb:hover,
-.textarea::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(140, 140, 160, 0.8);
-}
-
-.dark textarea::-webkit-scrollbar-thumb,
-.dark textarea.input::-webkit-scrollbar-thumb,
-.dark .auto-grow-textarea::-webkit-scrollbar-thumb,
-.dark .textarea::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.2);
-}
-
-.dark textarea::-webkit-scrollbar-thumb:hover,
-.dark textarea.input::-webkit-scrollbar-thumb:hover,
-.dark .auto-grow-textarea::-webkit-scrollbar-thumb:hover,
-.dark .textarea::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.35);
-}
-
-textarea::-webkit-scrollbar-corner,
-textarea.input::-webkit-scrollbar-corner,
-.auto-grow-textarea::-webkit-scrollbar-corner,
-.textarea::-webkit-scrollbar-corner {
-  background: transparent;
 }
 
 /* Mobile Screen Breakpoints (MediaQueryPrompt.md Sec. 2 & 3: < 480px) */
@@ -6011,7 +5996,6 @@ html:not(.dark) .label {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px 12px;
-  scrollbar-width: thin;
 }
 
 .app-sidebar-eyebrow {
@@ -9334,9 +9318,8 @@ body {
 
 @media (hover: none) or (pointer: coarse),
 (max-width: 640px) {
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  :root {
+    --scrollbar-size: 6px;
   }
 }
 
@@ -9353,7 +9336,6 @@ body {
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
 }
 
 /* Edge gradient hint on scrollable tables when overflowing */
@@ -10083,27 +10065,6 @@ body {
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(140, 140, 160, 0.4) transparent;
-}
-
-.manual-task-form-body::-webkit-scrollbar {
-  width: 5px;
-}
-
-.manual-task-form-body::-webkit-scrollbar-track {
-  background: transparent !important;
-  border: none !important;
-}
-
-.manual-task-form-body::-webkit-scrollbar-thumb {
-  background-color: rgba(140, 140, 160, 0.4);
-  border-radius: 9999px;
-  border: none !important;
-}
-
-.dark .manual-task-form-body::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.2);
 }
 
 .manual-task-card {
@@ -13437,103 +13398,19 @@ html:not(.dark) .saas-task-summary {
 }
 
 
-.ai-modal-content-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(140, 140, 160, 0.4) transparent;
-}
-
-.dark .ai-modal-content-scroll {
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
-}
-
-.ai-modal-content-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-
-.ai-modal-content-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.ai-modal-content-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(140, 140, 160, 0.4);
-  border-radius: 9999px;
-}
-
-.dark .ai-modal-content-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.2);
-}
-
 @media (max-width: 768px) {
   .ai-modal-content-scroll {
     padding: 14px 16px !important;
     overflow-y: scroll !important;
     -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: thin !important;
-    scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.08) !important;
     touch-action: pan-y !important;
-  }
-
-  .ai-modal-content-scroll::-webkit-scrollbar {
-    width: 6px !important;
-    display: block !important;
-  }
-
-  .ai-modal-content-scroll::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.08) !important;
-    border-radius: 9999px !important;
-  }
-
-  .ai-modal-content-scroll::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.45) !important;
-    border-radius: 9999px !important;
-  }
-
-  html:not(.dark) .ai-modal-content-scroll {
-    scrollbar-color: rgba(0, 0, 0, 0.4) rgba(0, 0, 0, 0.06) !important;
-  }
-
-  html:not(.dark) .ai-modal-content-scroll::-webkit-scrollbar-track {
-    background: rgba(0, 0, 0, 0.06) !important;
-  }
-
-  html:not(.dark) .ai-modal-content-scroll::-webkit-scrollbar-thumb {
-    background-color: rgba(0, 0, 0, 0.4) !important;
   }
 
   #ai-raw-input {
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: thin !important;
-    scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.08) !important;
     touch-action: pan-y !important;
     overscroll-behavior-y: auto !important;
-  }
-
-  #ai-raw-input::-webkit-scrollbar {
-    width: 6px !important;
-    display: block !important;
-  }
-
-  #ai-raw-input::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.08) !important;
-    border-radius: 9999px !important;
-  }
-
-  #ai-raw-input::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.45) !important;
-    border-radius: 9999px !important;
-  }
-
-  html:not(.dark) #ai-raw-input {
-    scrollbar-color: rgba(0, 0, 0, 0.4) rgba(0, 0, 0, 0.06) !important;
-  }
-
-  html:not(.dark) #ai-raw-input::-webkit-scrollbar-track {
-    background: rgba(0, 0, 0, 0.06) !important;
-  }
-
-  html:not(.dark) #ai-raw-input::-webkit-scrollbar-thumb {
-    background-color: rgba(0, 0, 0, 0.4) !important;
   }
 }
 

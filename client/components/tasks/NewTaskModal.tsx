@@ -260,6 +260,7 @@ export default function NewTaskModal({ defaultFilters, initialMode = null, onMod
         </div>
 
         <div 
+          className="scroll-area"
           style={{ 
             flex: 1, 
             minHeight: 0, 

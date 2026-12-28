@@ -479,7 +479,7 @@ export default function NotificationCenter({
         </div>
       )}
 
-      <div className="header-notif-list">
+      <div className="header-notif-list scroll-area">
         {loading && !hasLoaded && !hasBackendData ? (
           <div className="header-notif-state" role="status" aria-live="polite">
             <RefreshCw size={18} className="animate-spin header-notif-state-icon" aria-hidden="true" />

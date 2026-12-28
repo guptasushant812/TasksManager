@@ -1348,7 +1348,7 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
             onRetry={() => fetchTasks({ ...filters, limit: tableLimit })}
           />
         ) : (
-          <div className="task-table-scroll" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <div className="task-table-scroll scroll-area scroll-area--x" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
             <table className="task-table">
               <thead>
                 <tr>

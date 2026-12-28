@@ -736,6 +736,7 @@ export default function EscalationRecipientsManager({
                   handleSaveSubRecipient(e);
                 }
               }}
+              className="scroll-area"
               style={{
                 padding: 'clamp(14px, 3.5vw, 20px)',
                 flex: '1 1 auto',
