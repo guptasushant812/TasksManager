@@ -19,7 +19,9 @@ interface ShareActionMenuProps {
 
 export default function ShareActionMenu({ label, items }: ShareActionMenuProps) {
   const [open, setOpen] = useState(false);
-  const { shouldRender: showMenu, isClosing: menuClosing } = useAnimatedPresence(open, 150);
+  const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom');
+  const openedByKeyboardRef = useRef(false);
+  const { shouldRender, isClosing: menuClosing } = useAnimatedPresence(open, 150);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -27,10 +29,13 @@ export default function ShareActionMenu({ label, items }: ShareActionMenuProps) 
   useEffect(() => {
     if (!open) return;
 
-    const focusFirst = window.setTimeout(() => {
-      const firstItem = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])');
-      firstItem?.focus();
-    }, 10);
+    let focusFirst: number | undefined;
+    if (openedByKeyboardRef.current) {
+      focusFirst = window.setTimeout(() => {
+        const firstItem = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])');
+        firstItem?.focus();
+      }, 10);
+    }
 
     const handleOutside = (e: MouseEvent | TouchEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -70,7 +75,7 @@ export default function ShareActionMenu({ label, items }: ShareActionMenuProps) 
     document.addEventListener('touchstart', handleOutside, { passive: true });
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.clearTimeout(focusFirst);
+      if (focusFirst !== undefined) window.clearTimeout(focusFirst);
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
       document.removeEventListener('keydown', handleKeyDown);
@@ -78,6 +83,18 @@ export default function ShareActionMenu({ label, items }: ShareActionMenuProps) 
   }, [open]);
 
   if (items.length === 0) return null;
+
+  const toggleMenu = (fromKeyboard: boolean) => {
+    if (!open && triggerRef.current && typeof window !== 'undefined') {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const estimatedHeight = items.length * 36 + 16;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      setPlacement(spaceBelow < estimatedHeight + 12 && spaceAbove > spaceBelow ? 'top' : 'bottom');
+    }
+    openedByKeyboardRef.current = fromKeyboard;
+    setOpen((prev) => !prev);
+  };
 
   return (
     <div ref={containerRef} className="share-action-menu-wrap">
@@ -87,18 +104,19 @@ export default function ShareActionMenu({ label, items }: ShareActionMenuProps) 
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={(e) => toggleMenu(e.detail === 0)}
         className="btn btn-ghost share-action-menu-trigger"
       >
         <MoreHorizontal size={16} />
       </button>
 
-      {showMenu && (
+      {shouldRender && (
         <div
           ref={menuRef}
           role="menu"
           aria-label={label}
           className="share-action-menu-dropdown animate-slide-down"
+          data-placement={placement}
           data-closing={menuClosing ? 'true' : 'false'}
         >
           {items.map((item) => (
