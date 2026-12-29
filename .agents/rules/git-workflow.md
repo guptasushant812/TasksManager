@@ -16,7 +16,7 @@ Before running any Git command that changes state:
 - **Targeted Staging**: Stage only the specific files modified for the current task (e.g., `git add client/components/...`).
 - **No Blind `git add .`**: Never use `git add .` or `git add -A` when untracked scratch files, experimental files, or unrelated modifications exist.
 - **Inspect Staged Diffs**: Run `git diff --staged` before committing to ensure no unintended files or whitespace changes are included.
-- **Atomic Commits**: Keep one logical change per commit. If two unrelated bug fixes were made, stage and commit them separately.
+- **Atomic Commits (Keep Minor Changes Separate)**: Never merge distinct minor fixes or separate user-requested changes into one single commit. Commit each specific fix or improvement separately so it is easy to trace what problem was faced, what was fixed, and which files changed.
 
 ## 3. Secret & Hygiene Protection
 
@@ -39,7 +39,8 @@ Every commit message must follow the **Simple Everyday 50/72 Rule**:
 3. **Blank Line**: Exactly one empty line between the title and the body.
 4. **Body**:
    - Wrapped cleanly at 72 characters or fewer per line.
-   - Write **1 or 2 proper, complete sentences** (up to 3 only for very big changes) with no bullet points and without repeating the title.
+   - Write **1 or 2 short, clear sentences** in simple everyday words (or concise bullet points when helpful to list detailed changes), without repeating the title.
+   - Base the message on the user's input prompt and the actual code changes: state the problem or request the user shared, then explain what was implemented to solve it.
    - *For bug fixes*: explain what was going wrong, then what works properly now.
    - *For new features or updates*: explain what was missing or needed, then what changed or works now.
 5. **Simple Everyday Words & Clean Language**:

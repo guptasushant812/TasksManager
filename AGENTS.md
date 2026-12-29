@@ -69,7 +69,8 @@ Every commit message must be written in simple, natural everyday English with pr
   - **Ask When Unsure**: If the problem, goal, or file grouping is unclear, ask the user before writing the commit message.
 - **Title (Subject Line)**: $\le 50$ characters ($72$ max if needed), conventional prefix (`feat:`, `fix:`, `style:`, `refactor:`, `chore:`, `perf:`, `docs:`), start with a lowercase action word (`add`, `fix`, `show`, `stop`, `update`, `remove`), no trailing period.
 - **Blank Line**: Exactly one empty line separating the title and the body.
-- **Body**: Wrapped at $\le 72$ characters per line. Write **1 or 2 proper, complete sentences** (up to 3 only for very big changes). No bullet lists, no filler, and do not repeat the title.
+- **Body**: Wrapped at $\le 72$ characters per line. Write **1 or 2 proper, complete sentences** in simple everyday words (or concise bullet points when listing multiple small details), without repeating the title.
+  - *Prompt-based context*: Use the user's input prompt and the actual diff to explain the problem the user shared and what was implemented to fix or improve it.
   - *For bug fixes*: Sentence 1 = what was going wrong; Sentence 2 = what works properly now.
   - *For new features or updates*: Sentence 1 = what was missing or needed; Sentence 2 = what changed or works now.
 - **Simple Everyday Words Only**: Write clean, properly punctuated sentences that anyone can understand. Never use hard technical words, corporate buzzwords, raw code/error names, or prompt/screenshot names.
@@ -91,13 +92,12 @@ Every commit message must be written in simple, natural everyday English with pr
 - **Pre-Commit Verification**: Always show the exact proposed commit title, body, and targeted files to the user in chat for confirmation before committing or pushing.
 
 ### 3. Logical Commit Separation & Decision-Making Rule
-- **One Logical Task = One Commit**: Group changes by their objective, not blindly by file counts, folders, or modules.
-  - If multiple files/modules contribute to the *same* objective, keep them together in one commit.
-  - If changes solve *independent* problems, separate them into distinct commits.
-  - If unrelated changes exist in the same file, use partial staging to separate them cleanly.
-- **Analyze Before Staging**: Inspect `git status` and `git diff`, group changes by purpose, identify dependencies, and explain the reasoning behind the proposed commit groups.
+- **Keep Minor Changes Separate**: Never merge distinct minor fixes or separate user requests into one single commit. Each specific problem or small change should get its own commit so it stays easy to remember what issue was faced, what was fixed, and which files changed.
+  - Only group multiple files into one commit when they strictly implement the *same* single fix or feature.
+  - If unrelated or separate minor changes exist in the same file, use partial staging to separate them cleanly.
+- **Analyze Before Staging**: Inspect `git status` and `git diff`, group changes by each specific problem/prompt, and explain the reasoning behind the proposed commit groups.
 - **Present a Commit Plan**: Before staging or committing, present the task objective, files involved, grouping rationale, and the exact 50/72 layman subject and body for review.
-- **Goal**: Maintain a clean, understandable, and traceable Git history—never bundling unrelated work, nor creating fragmented micro-commits for single-task changes.
+- **Goal**: Maintain a clear, traceable Git history where every commit maps directly to one specific problem or improvement.
 
 ### 4. Secret & Repository Hygiene
 - **Never Commit Secrets**: Strictly protect `.env`, `.env.local`, API keys, MongoDB URIs, and auth tokens.
