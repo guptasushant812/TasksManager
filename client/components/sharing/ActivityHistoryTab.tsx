@@ -230,7 +230,7 @@ export default function ActivityHistoryTab({
           <div className="skeleton" style={{ width: '100%', height: 68, borderRadius: 10 }} />
         </div>
       ) : audits.length === 0 ? (
-        <div className="share-empty-box">
+        <div className="share-empty-box" style={{ padding: '80px 20px' }}>
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
             No matching activity found.
           </p>
