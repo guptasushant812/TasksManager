@@ -565,99 +565,85 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h2 className="share-subsection-title" style={{ margin: 0 }}>
-            Active Sessions
-          </h2>
-          <p className="share-subsection-desc" style={{ margin: '2px 0 0' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div className="share-subsection-header">
+        <div className="share-subsection-copy">
+          <h2 className="share-subsection-title">Active Sessions</h2>
+          <p className="share-subsection-desc">
             Open and recent sessions across your logins, public visitors, and invited people.
           </p>
         </div>
         <button
           type="button"
-          className="btn btn-ghost"
+          className="btn btn-ghost share-compact-btn"
           onClick={() => void fetchSessions()}
           disabled={loading}
-          style={{ fontSize: 12.5, padding: '7px 12px', gap: 6 }}
         >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-          Refresh
+          <RefreshCw size={13} strokeWidth={1.75} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+          <span>Refresh</span>
         </button>
       </div>
 
       {/* 1. Owner Login Sessions */}
-      <section className="share-section-card" aria-labelledby="owner-sessions-heading">
-        <div className="share-section-head" style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="share-section-icon" data-active="true">
-              <Shield size={17} />
-            </div>
-            <div>
-              <h3 id="owner-sessions-heading" className="share-subsection-title" style={{ fontSize: 14.5 }}>
-                Sushant Gupta&apos;s Login Sessions ({ownerSessions.length})
+      <section className="share-access-subsection" aria-labelledby="owner-sessions-heading">
+        <div className="share-subsection-header">
+          <div className="share-subsection-copy">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Shield size={15} strokeWidth={1.75} style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              <h3 id="owner-sessions-heading" className="share-subsection-title">
+                Sushant Gupta&apos;s Login Sessions
               </h3>
-              <p className="share-subsection-desc">
-                Your signed-in browsers. Logging out other sessions keeps this browser signed in.
-              </p>
+              <span className="share-tab-count">{ownerSessions.length}</span>
             </div>
+            <p className="share-subsection-desc">
+              Your signed-in browsers. Logging out other sessions keeps this browser signed in.
+            </p>
           </div>
           {otherOwnerCount > 0 && (
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost share-compact-btn share-danger-ghost-btn"
               onClick={() => setConfirmState({ kind: 'revoke_other_owners' })}
-              style={{ fontSize: 12, color: 'var(--high)', gap: 6 }}
             >
-              <LogOut size={13} />
-              Log out all other sessions
+              <LogOut size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>Log out all other sessions</span>
             </button>
           )}
         </div>
 
         {loading && ownerSessions.length === 0 ? (
-          <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>Loading owner sessions...</div>
+          <div className="share-empty-state">
+            <div className="share-empty-copy">
+              <p className="share-empty-desc">Loading owner sessions...</p>
+            </div>
+          </div>
         ) : ownerSessions.length === 0 ? (
-          <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>No active owner sessions found.</div>
+          <div className="share-empty-state">
+            <div className="share-empty-icon" aria-hidden="true">
+              <Shield size={16} strokeWidth={1.75} />
+            </div>
+            <div className="share-empty-copy">
+              <p className="share-empty-title">No active owner sessions</p>
+              <p className="share-empty-desc">Signed-in browsers will appear here.</p>
+            </div>
+          </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="share-list-surface">
             {ownerSessions.map((s) => {
               const ip = formatIp(s.ipAddress);
               return (
                 <div
                   key={s._id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    border: `1px solid ${s.isCurrent ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                    background: s.isCurrent ? 'rgba(0, 255, 157, 0.04)' : 'var(--bg-elevated)',
-                    flexWrap: 'wrap',
-                  }}
+                  className={`share-list-row${s.isCurrent ? ' share-session-row-current' : ''}`}
                 >
                   <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <OsIcon os={s.os} />
-                      <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <span className="share-row-primary-text">
                         {formatBrowserOs(s.browser, s.os)}
                       </span>
                       {s.isCurrent && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: 999,
-                            background: 'rgba(0, 255, 157, 0.14)',
-                            color: 'var(--accent)',
-                          }}
-                        >
-                          Current Session
-                        </span>
+                        <span className="share-current-badge">Current session</span>
                       )}
                     </div>
                     <SessionMetaLine
@@ -675,9 +661,8 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                   {!s.isCurrent && (
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn btn-ghost share-compact-btn share-danger-ghost-btn"
                       onClick={() => setConfirmState({ kind: 'revoke_owner', session: s })}
-                      style={{ fontSize: 12, color: 'var(--high)', padding: '6px 10px' }}
                     >
                       Revoke
                     </button>
@@ -690,29 +675,34 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
       </section>
 
       {/* 2. Public Visitor Sessions */}
-      <section className="share-section-card" aria-labelledby="public-sessions-heading">
-        <div className="share-section-head" style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="share-section-icon" data-active={publicSessions.length > 0 ? 'true' : 'false'}>
-              <Globe size={17} />
-            </div>
-            <div>
-              <h3 id="public-sessions-heading" className="share-subsection-title" style={{ fontSize: 14.5 }}>
-                Public Visitor Sessions ({publicSessions.length})
+      <section className="share-access-subsection" aria-labelledby="public-sessions-heading">
+        <div className="share-subsection-header">
+          <div className="share-subsection-copy">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Globe size={15} strokeWidth={1.75} style={{ color: publicSessions.length > 0 ? 'var(--accent)' : 'var(--text-muted)' }} aria-hidden="true" />
+              <h3 id="public-sessions-heading" className="share-subsection-title">
+                Public Visitor Sessions
               </h3>
-              <p className="share-subsection-desc">
-                Browsers viewing your public or temporary links.
-              </p>
+              <span className="share-tab-count">{publicSessions.length}</span>
             </div>
+            <p className="share-subsection-desc">
+              Browsers viewing your public or temporary links.
+            </p>
           </div>
         </div>
 
         {sortedPublicSessions.length === 0 ? (
-          <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
-            No public visitors right now.
+          <div className="share-empty-state">
+            <div className="share-empty-icon" aria-hidden="true">
+              <Globe size={16} strokeWidth={1.75} />
+            </div>
+            <div className="share-empty-copy">
+              <p className="share-empty-title">No public visitors right now</p>
+              <p className="share-empty-desc">Active viewers on your public or temporary links will appear here.</p>
+            </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="share-list-surface">
             {sortedPublicSessions.map((s, idx) => {
               const ip = formatIp(s.ipAddress);
               const visitorNumber = publicVisitorNumberById.get(s._id) ?? idx + 1;
@@ -722,29 +712,14 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                   : 'Visitor';
               const isLive = isSessionCurrentlyLive(s.lastActiveAt, nowMs);
               return (
-                <div
-                  key={s._id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-elevated)',
-                    flexWrap: 'wrap',
-                  }}
-                >
+                <div key={s._id} className="share-list-row">
                   <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <OsIcon os={s.os} />
-                      <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {visitorLabel}
-                      </span>
+                      <span className="share-row-primary-text">{visitorLabel}</span>
                       {isLive && <ShareStatusBadge status="active" />}
                       {s.temporaryLinkId && (
-                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           Temporary Link
                         </span>
                       )}
@@ -762,27 +737,25 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                       nowMs={nowMs}
                     />
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="share-row-actions">
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn btn-ghost share-compact-btn"
                       onClick={() => setConfirmState({ kind: 'revoke_shared', session: s })}
-                      style={{ fontSize: 12, padding: '6px 10px' }}
                     >
                       Revoke Session
                     </button>
                     {s.visitorIdHash && (
                       <button
                         type="button"
-                        className="btn btn-ghost"
+                        className="btn btn-ghost share-compact-btn share-danger-ghost-btn"
                         onClick={() => {
                           setBlockReason('');
                           setConfirmState({ kind: 'block_shared', session: s });
                         }}
-                        style={{ fontSize: 12, color: 'var(--high)', padding: '6px 10px', gap: 5 }}
                       >
-                        <Ban size={12} />
-                        Block
+                        <Ban size={12} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Block</span>
                       </button>
                     )}
                   </div>
@@ -794,51 +767,43 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
       </section>
 
       {/* 3. Private Recipient Sessions */}
-      <section className="share-section-card" aria-labelledby="recipient-sessions-heading">
-        <div className="share-section-head" style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="share-section-icon" data-active={recipientSessions.length > 0 ? 'true' : 'false'}>
-              <Users size={17} />
-            </div>
-            <div>
-              <h3 id="recipient-sessions-heading" className="share-subsection-title" style={{ fontSize: 14.5 }}>
-                Private Recipient Sessions ({recipientSessions.length})
+      <section className="share-access-subsection" aria-labelledby="recipient-sessions-heading">
+        <div className="share-subsection-header">
+          <div className="share-subsection-copy">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Users size={15} strokeWidth={1.75} style={{ color: recipientSessions.length > 0 ? 'var(--accent)' : 'var(--text-muted)' }} aria-hidden="true" />
+              <h3 id="recipient-sessions-heading" className="share-subsection-title">
+                Private Recipient Sessions
               </h3>
-              <p className="share-subsection-desc">
-                Invited people currently signed in with their email and PIN.
-              </p>
+              <span className="share-tab-count">{recipientSessions.length}</span>
             </div>
+            <p className="share-subsection-desc">
+              Invited people currently signed in with their email and PIN.
+            </p>
           </div>
         </div>
 
         {sortedRecipientSessions.length === 0 ? (
-          <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
-            No invited people signed in right now.
+          <div className="share-empty-state">
+            <div className="share-empty-icon" aria-hidden="true">
+              <Users size={16} strokeWidth={1.75} />
+            </div>
+            <div className="share-empty-copy">
+              <p className="share-empty-title">No invited people signed in right now</p>
+              <p className="share-empty-desc">Active sessions for invited email recipients will appear here.</p>
+            </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="share-list-surface">
             {sortedRecipientSessions.map((s) => {
               const ip = formatIp(s.ipAddress);
               const isLive = isSessionCurrentlyLive(s.lastActiveAt, nowMs);
               return (
-                <div
-                  key={s._id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-elevated)',
-                    flexWrap: 'wrap',
-                  }}
-                >
+                <div key={s._id} className="share-list-row">
                   <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <OsIcon os={s.os} />
-                      <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <span className="share-row-primary-text">
                         {s.email || 'Verified Recipient'}
                       </span>
                       {isLive && <ShareStatusBadge status="active" />}
@@ -856,27 +821,25 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
                       nowMs={nowMs}
                     />
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="share-row-actions">
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn btn-ghost share-compact-btn"
                       onClick={() => setConfirmState({ kind: 'revoke_shared', session: s })}
-                      style={{ fontSize: 12, padding: '6px 10px' }}
                     >
                       Revoke Session
                     </button>
                     {s.email && (
                       <button
                         type="button"
-                        className="btn btn-ghost"
+                        className="btn btn-ghost share-compact-btn share-danger-ghost-btn"
                         onClick={() => {
                           setBlockReason('');
                           setConfirmState({ kind: 'block_shared', session: s });
                         }}
-                        style={{ fontSize: 12, color: 'var(--high)', padding: '6px 10px', gap: 5 }}
                       >
-                        <Ban size={12} />
-                        Block
+                        <Ban size={12} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Block</span>
                       </button>
                     )}
                   </div>

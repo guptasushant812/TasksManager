@@ -1,10 +1,10 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
   ChevronLeft,
   ChevronRight,
   Eye,
+  History,
   RefreshCw,
   Search,
   Trash2,
@@ -142,27 +142,23 @@ export default function ActivityHistoryTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="share-devices-toolbar">
-        <div>
-          <h2 className="share-subsection-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-            <Activity size={15} />
-            Activity History
-          </h2>
+      <div className="share-subsection-header">
+        <div className="share-subsection-copy">
+          <h2 className="share-subsection-title">Activity History</h2>
           <p className="share-subsection-desc">
             Timeline of link visits, sign-ins, blocked attempts, and access changes.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="share-row-actions">
           <button
             type="button"
             onClick={loadAudits}
             disabled={loading || clearing}
-            className="btn btn-ghost"
-            style={{ fontSize: 12, gap: 5 }}
+            className="btn btn-ghost share-compact-btn"
           >
-            <RefreshCw size={13} />
-            Refresh
+            <RefreshCw size={13} strokeWidth={1.75} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>Refresh</span>
           </button>
 
           {audits.length > 0 && (
@@ -170,29 +166,35 @@ export default function ActivityHistoryTab({
               type="button"
               disabled={clearing}
               onClick={() => setConfirmClear(true)}
-              className="btn btn-ghost"
-              style={{ fontSize: 12, gap: 5, color: 'var(--text-secondary)' }}
+              className="btn btn-ghost share-compact-btn"
             >
-              <Trash2 size={13} />
-              Clear History
+              <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>Clear History</span>
             </button>
           )}
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="share-filter-bar">
         <div style={{ position: 'relative', flex: '1 1 240px' }}>
+          <label htmlFor="activity-history-search" className="sr-only">
+            Search activity history
+          </label>
           <Search
             size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
             style={{
               position: 'absolute',
-              left: 10,
+              left: 11,
               top: '50%',
               transform: 'translateY(-50%)',
               color: 'var(--text-muted)',
             }}
           />
           <input
+            id="activity-history-search"
+            name="activityHistorySearch"
             type="text"
             aria-label="Search activity history"
             className="input"
@@ -202,19 +204,23 @@ export default function ActivityHistoryTab({
               setPage(1);
               setSearch(e.target.value);
             }}
-            style={{ width: '100%', paddingLeft: 32 }}
+            style={{ width: '100%', paddingLeft: 34 }}
           />
         </div>
 
+        <label htmlFor="activity-history-outcome" className="sr-only">
+          Filter by outcome
+        </label>
         <select
-          aria-label="Filter by outcome"
-          className="input"
+          id="activity-history-outcome"
+          name="activityHistoryOutcome"
+          className="input share-select"
           value={outcome}
           onChange={(e) => {
             setPage(1);
             setOutcome(e.target.value as 'all' | 'success' | 'failure' | 'blocked');
           }}
-          style={{ minWidth: 150 }}
+          style={{ minWidth: 160 }}
         >
           <option value="all">All Outcomes</option>
           <option value="success">Success</option>
@@ -225,18 +231,24 @@ export default function ActivityHistoryTab({
 
       {loading && audits.length === 0 ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="skeleton" style={{ width: '100%', height: 68, borderRadius: 10 }} />
-          <div className="skeleton" style={{ width: '100%', height: 68, borderRadius: 10 }} />
-          <div className="skeleton" style={{ width: '100%', height: 68, borderRadius: 10 }} />
+          <div className="skeleton" style={{ width: '100%', height: 64, borderRadius: 10 }} />
+          <div className="skeleton" style={{ width: '100%', height: 64, borderRadius: 10 }} />
+          <div className="skeleton" style={{ width: '100%', height: 64, borderRadius: 10 }} />
         </div>
       ) : audits.length === 0 ? (
-        <div className="share-empty-box" style={{ padding: '80px 20px' }}>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No matching activity found.
-          </p>
+        <div className="share-empty-state">
+          <div className="share-empty-icon" aria-hidden="true">
+            <History size={16} strokeWidth={1.75} />
+          </div>
+          <div className="share-empty-copy">
+            <p className="share-empty-title">No matching activity found</p>
+            <p className="share-empty-desc">
+              Link visits, sign-in attempts, and access changes will appear here.
+            </p>
+          </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="share-list-surface">
           {audits.map((audit) => {
             const outcomeInfo = formatAuditOutcomeBadge(audit.outcome);
             const browserOs = formatDeviceHeadline({
@@ -247,10 +259,10 @@ export default function ActivityHistoryTab({
             const ip = formatDisplayIp(audit.ipAddress);
 
             return (
-              <div key={audit._id} className="share-interactive-card share-row-card">
+              <div key={audit._id} className="share-list-row">
                 <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)' }}>
+                    <span className="share-row-primary-text">
                       {formatAuditEventLabel(audit.eventType)}
                     </span>
                     <ShareStatusBadge status={outcomeInfo.badgeKey} />
@@ -290,11 +302,10 @@ export default function ActivityHistoryTab({
                   <button
                     type="button"
                     onClick={() => setSelectedEvent(audit)}
-                    className="btn btn-ghost"
-                    style={{ fontSize: 12, gap: 5 }}
+                    className="btn btn-ghost share-compact-btn"
                   >
-                    <Eye size={13} />
-                    Details
+                    <Eye size={13} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Details</span>
                   </button>
                 </div>
               </div>
