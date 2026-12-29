@@ -246,10 +246,10 @@ test.describe('SharingPage Validation: Workflows, Security Rules, A11y & Respons
     await expect(page.getByRole('heading', { name: 'Share & Access' })).toBeVisible({ timeout: 15000 });
 
     // 1. Temporary Link while Public Sharing is disabled requires explicit confirmation; Cancel keeps it off
-    await page.getByRole('button', { name: /New Temporary Link/i }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Create Share' });
+    await page.getByRole('button', { name: /Create Temporary Link/i }).click();
+    const createDialog = page.getByRole('dialog', { name: 'Create Temporary Link' });
     await expect(createDialog).toBeVisible();
-    await createDialog.getByLabel('Link Label (Optional)').fill('Client Demo');
+    await createDialog.getByLabel('Link label (optional)').fill('Client Demo');
     await createDialog.getByRole('button', { name: 'Create Temporary Link' }).click();
 
     const confirmEnable = page.getByRole('alertdialog', {
@@ -276,9 +276,10 @@ test.describe('SharingPage Validation: Workflows, Security Rules, A11y & Respons
 
     // 3. Create email-restricted recipient and enforce revoke-before-hide in row action menu
     await page.getByRole('button', { name: 'Add Person' }).first().click();
-    await createDialog.getByLabel("Person's Name").fill('Priya Sharma');
-    await createDialog.getByLabel('Email Address').fill('priya@example.com');
-    await createDialog.getByRole('button', { name: 'Create Access' }).click();
+    const addPersonDialog = page.getByRole('dialog', { name: 'Add Person' });
+    await addPersonDialog.getByLabel("Person's name").fill('Priya Sharma');
+    await addPersonDialog.getByLabel('Email address').fill('priya@example.com');
+    await addPersonDialog.getByRole('button', { name: 'Create Access' }).click();
     const recResultDialog = page.getByRole('dialog', { name: 'Access Ready for Priya Sharma' });
     await expect(recResultDialog.getByText('4829')).toBeVisible();
     await recResultDialog.getByRole('button', { name: 'Done' }).click();
@@ -288,8 +289,8 @@ test.describe('SharingPage Validation: Workflows, Security Rules, A11y & Respons
     await expect(page.getByRole('menuitem', { name: 'Hide from List' })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Revoke Access' }).click();
     await page
-      .getByRole('alertdialog', { name: 'Revoke Access for Priya Sharma?' })
-      .getByRole('button', { name: 'Revoke Access' })
+      .getByRole('alertdialog', { name: 'Revoke access for this person?' })
+      .getByRole('button', { name: 'Revoke access' })
       .click();
     await expect(page.getByText('Revoked', { exact: true }).first()).toBeVisible();
 
@@ -301,15 +302,18 @@ test.describe('SharingPage Validation: Workflows, Security Rules, A11y & Respons
       .click();
     await expect(page.getByText('priya@example.com')).toHaveCount(0);
 
-    // 4. Connected Devices tab: sign out single session
-    await page.getByRole('tab', { name: /^Connected Devices/i }).click();
-    await expect(page.getByText('Google Chrome 131.0.0.0 on Windows 10/11')).toBeVisible();
-    await page.getByRole('button', { name: 'Sign Out Session' }).first().click();
+    // 4. Active Sessions tab: revoke single session
+    await page.getByRole('tab', { name: /^Active Sessions/i }).click();
+    await expect(page.getByText('priya@example.com')).toBeVisible();
     await page
-      .getByRole('alertdialog', { name: 'Sign Out Browser Session?' })
-      .getByRole('button', { name: 'Sign Out Session' })
+      .locator('.share-list-row', { hasText: 'priya@example.com' })
+      .getByRole('button', { name: 'Revoke Session' })
       .click();
-    await expect(page.getByText('Google Chrome 131.0.0.0 on Windows 10/11')).toHaveCount(0);
+    await page
+      .getByRole('alertdialog', { name: 'Revoke this session?' })
+      .getByRole('button', { name: 'Revoke session' })
+      .click();
+    await expect(page.getByText('priya@example.com')).toHaveCount(0);
 
     // 5. Activity History tab: inspect event details and Clear History without terminating sessions
     await page.getByRole('tab', { name: /^Activity History/i }).click();
@@ -322,7 +326,7 @@ test.describe('SharingPage Validation: Workflows, Security Rules, A11y & Respons
 
     await page.getByRole('button', { name: 'Clear History' }).click();
     await page
-      .getByRole('alertdialog', { name: 'Clear Visible Activity History?' })
+      .getByRole('alertdialog', { name: 'Clear Activity History?' })
       .getByRole('button', { name: 'Clear History' })
       .click();
     expect(state.getClearTerminateFlag()).toBe(false);
@@ -336,13 +340,16 @@ test.describe('SharingPage Validation: Workflows, Security Rules, A11y & Respons
     await page.goto('/sharing');
     await expect(page.getByRole('heading', { name: 'Share & Access' })).toBeVisible({ timeout: 15000 });
 
-    const accessTab = page.getByRole('tab', { name: /^Access/i });
-    const devicesTab = page.getByRole('tab', { name: /^Connected Devices/i });
+    const accessTab = page.getByRole('tab', { name: /^Sharing & Access/i });
+    const sessionsTab = page.getByRole('tab', { name: /^Active Sessions/i });
+    const securityTab = page.getByRole('tab', { name: /^Security/i });
     const activityTab = page.getByRole('tab', { name: /^Activity History/i });
 
     await accessTab.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(devicesTab).toHaveAttribute('aria-selected', 'true');
+    await expect(sessionsTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowRight');
+    await expect(securityTab).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowRight');
     await expect(activityTab).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Home');
