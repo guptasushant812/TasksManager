@@ -11,7 +11,7 @@ import {
 import { isSessionActive, subscribeToSessionEvents } from '@/lib/sessionManager';
 import { isPublicAppPath } from '@/lib/appResumeState';
 
-const PREFS_POLL_INTERVAL_MS = 15_000;
+const PREFS_SYNC_COOLDOWN_MS = 60_000;
 
 export default function AccountSyncManager() {
   const pathname = usePathname();
@@ -27,43 +27,42 @@ export default function AccountSyncManager() {
   useEffect(() => {
     if (isPublicAppPath(pathname)) return;
 
-    const triggerSync = () => {
+    const triggerSync = (force = false) => {
       if (!isSessionActive()) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       const now = Date.now();
-      if (now - lastSyncAtRef.current < 2000) return;
+      if (!force && now - lastSyncAtRef.current < PREFS_SYNC_COOLDOWN_MS) return;
       lastSyncAtRef.current = now;
       void syncAccountPreferencesFromServer();
     };
 
     if (isSessionActive()) {
-      void syncAccountPreferencesFromServer();
+      triggerSync(true);
     }
 
     const unsubscribeSession = subscribeToSessionEvents((type) => {
       if (type === 'unlock') {
-        void syncAccountPreferencesFromServer();
+        triggerSync(true);
       }
     });
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        triggerSync();
+        triggerSync(false);
       }
     };
 
-    window.addEventListener('focus', triggerSync);
-    window.addEventListener('online', triggerSync);
-    document.addEventListener('visibilitychange', handleVisibility);
+    const handleOnline = () => {
+      triggerSync(true);
+    };
 
-    const intervalId = window.setInterval(triggerSync, PREFS_POLL_INTERVAL_MS);
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       unsubscribeSession();
-      window.removeEventListener('focus', triggerSync);
-      window.removeEventListener('online', triggerSync);
+      window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.clearInterval(intervalId);
     };
   }, [pathname]);
 

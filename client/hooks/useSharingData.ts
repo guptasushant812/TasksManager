@@ -58,6 +58,7 @@ export function useSharingData() {
   const loadAll = useCallback(async (invalidate = false, silent = false) => {
     if (inFlightRef.current && silent) return;
     inFlightRef.current = true;
+    lastSyncAtRef.current = Date.now();
     if (invalidate) {
       invalidateSharingCache();
     }

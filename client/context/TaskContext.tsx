@@ -110,8 +110,9 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
+    if (isPublicAppPath(pathname)) return;
     warmUpBackend();
-  }, []);
+  }, [pathname]);
 
   // Restore active modal and filters once on mount without causing SSR hydration mismatch
   useEffect(() => {
@@ -213,8 +214,11 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     });
   }, [summaryFilters, fetchSummary]);
 
+  const shouldPollSummary =
+    !isPublicAppPath(pathname) && (pathname === '/' || pathname === '/tasks');
+
   useEffect(() => {
-    if (!filtersHydrated || !isSessionActive()) return;
+    if (!filtersHydrated || !shouldPollSummary || !isSessionActive()) return;
     let cancelled = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let inFlight = false;
@@ -281,7 +285,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     };
-  }, [filtersHydrated, summaryFilters, fetchSummary]);
+  }, [filtersHydrated, shouldPollSummary, summaryFilters, fetchSummary]);
 
   const handleDashboardFiltersChange = useCallback((partial: Partial<TaskFilters>) => {
     setDashboardFilters((prev) => ({ ...prev, ...partial, page: partial.page ?? 1 }));
