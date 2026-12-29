@@ -6,8 +6,8 @@ import {
   Clock,
   Copy,
   Globe,
-  KeyRound,
   Mail,
+  Plus,
   ShieldAlert,
   UserCheck,
   X,
@@ -62,20 +62,20 @@ const METHOD_OPTIONS: {
 }[] = [
   {
     id: 'public_lifetime',
-    title: 'Public Link (Permanent)',
-    description: 'Anyone with the link can view your read-only board until you turn sharing off or regenerate it.',
+    title: 'Public link',
+    description: 'Anyone with the link can view until turned off.',
     icon: Globe,
   },
   {
     id: 'temporary_link',
-    title: 'Temporary Link',
-    description: 'Anyone with the link can view until the expiration date and time you choose.',
+    title: 'Temporary link',
+    description: 'Expires automatically at your chosen time.',
     icon: Clock,
   },
   {
     id: 'private_recipient',
-    title: 'Specific Person (Email + PIN)',
-    description: 'Only this person can view after verifying their email and a 4-digit Access PIN.',
+    title: 'Specific person',
+    description: 'Email and 4-digit PIN required to view.',
     icon: UserCheck,
   },
 ];
@@ -369,7 +369,7 @@ export default function CreateShareModal({
         style={{
           maxWidth: 620,
           width: 'min(620px, calc(100vw - 20px))',
-          maxHeight: '90dvh',
+          maxHeight: '94dvh',
           display: 'flex',
           flexDirection: 'column',
           margin: 'auto',
@@ -436,18 +436,16 @@ export default function CreateShareModal({
             >
               {result.shareUrl && (
                 <div className="share-result-block">
-                  <span className="label" style={{ marginBottom: 6, display: 'block' }}>
-                    Shareable Link
-                  </span>
+                  <span className="share-field-label">Shareable link</span>
                   <div className="share-url-row" style={{ display: 'flex', gap: 8 }}>
                     <input
                       type="text"
                       readOnly
                       aria-label="Created share URL"
-                      className="input"
+                      className="input share-url-readonly-input"
                       value={result.shareUrl}
                       onClick={(e) => (e.target as HTMLInputElement).select()}
-                      style={{ flex: 1, fontFamily: 'monospace', fontSize: 12.5 }}
+                      style={{ flex: 1, height: 'auto', padding: '8px 10px', border: '1px solid var(--border)' }}
                     />
                     <button
                       type="button"
@@ -458,16 +456,10 @@ export default function CreateShareModal({
                           setTimeout(() => setCopiedUrl(false), 2000);
                         }
                       }}
-                      className="btn btn-primary"
-                      style={{
-                        background: 'var(--accent)',
-                        color: '#000000',
-                        fontWeight: 800,
-                        gap: 6,
-                      }}
+                      className="btn share-primary-btn"
                     >
-                      {copiedUrl ? <Check size={14} /> : <Copy size={14} />}
-                      {copiedUrl ? 'Copied' : 'Copy Link'}
+                      {copiedUrl ? <Check size={14} strokeWidth={2} /> : <Copy size={14} strokeWidth={1.75} />}
+                      <span>{copiedUrl ? 'Copied' : 'Copy Link'}</span>
                     </button>
                   </div>
                 </div>
@@ -478,14 +470,14 @@ export default function CreateShareModal({
                   className="share-result-block"
                   style={{
                     background: 'var(--accent-subtle)',
-                    borderColor: 'rgba(16, 185, 129, 0.35)',
+                    borderColor: 'color-mix(in srgb, var(--accent) 35%, transparent)',
                   }}
                 >
                   <span
-                    className="label"
-                    style={{ marginBottom: 6, display: 'block', color: 'var(--accent)' }}
+                    className="share-field-label"
+                    style={{ color: 'var(--accent)' }}
                   >
-                    Reusable 4-Digit Access PIN
+                    Reusable 4-digit Access PIN
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <span className="share-pin-display">{result.pin}</span>
@@ -498,11 +490,10 @@ export default function CreateShareModal({
                           setTimeout(() => setCopiedPin(false), 2000);
                         }
                       }}
-                      className="btn btn-ghost"
-                      style={{ fontSize: 12.5, gap: 5 }}
+                      className="btn btn-ghost share-compact-btn"
                     >
-                      {copiedPin ? <Check size={13} /> : <Copy size={13} />}
-                      {copiedPin ? 'Copied PIN' : 'Copy PIN'}
+                      {copiedPin ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+                      <span>{copiedPin ? 'Copied PIN' : 'Copy PIN'}</span>
                     </button>
                   </div>
                 </div>
@@ -510,8 +501,8 @@ export default function CreateShareModal({
 
               <div className="share-result-meta">
                 <div>
-                  <span className="label" style={{ display: 'block', marginBottom: 2 }}>
-                    Access Expires
+                  <span className="share-field-label" style={{ marginBottom: 2 }}>
+                    Access expires
                   </span>
                   <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
                     {result.expiresLabel}
@@ -564,8 +555,7 @@ export default function CreateShareModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="btn btn-primary"
-                style={{ background: 'var(--accent)', color: '#000000', fontWeight: 800 }}
+                className="btn share-primary-btn"
               >
                 Done
               </button>
@@ -584,7 +574,7 @@ export default function CreateShareModal({
                 overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 16,
+                gap: 12,
               }}
             >
               {localError && (
@@ -605,8 +595,8 @@ export default function CreateShareModal({
 
               {!lockedMethod && (
                 <div>
-                  <span className="label" style={{ display: 'block', marginBottom: 8 }}>
-                    1. Who can access?
+                  <span className="share-field-label" style={{ marginBottom: 8 }}>
+                    Who can access
                   </span>
                   <div className="share-method-grid">
                     {METHOD_OPTIONS.map((opt) => {
@@ -626,8 +616,9 @@ export default function CreateShareModal({
                         >
                           <div className="share-method-card-head">
                             <Icon
-                              size={16}
-                              style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)' }}
+                              size={15}
+                              strokeWidth={1.75}
+                              style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)', flexShrink: 0 }}
                             />
                             <span className="share-method-card-title">{opt.title}</span>
                           </div>
@@ -670,8 +661,8 @@ export default function CreateShareModal({
                   )}
 
                   <div>
-                    <label className="label" htmlFor="create-temp-label">
-                      Link Label (Optional)
+                    <label className="share-field-label" htmlFor="create-temp-label">
+                      Link label (optional)
                     </label>
                     <input
                       id="create-temp-label"
@@ -686,8 +677,8 @@ export default function CreateShareModal({
                   </div>
 
                   <div>
-                    <span className="label" style={{ display: 'block', marginBottom: 6 }}>
-                      2. How long should it remain active?
+                    <span className="share-field-label">
+                      How long should it remain active?
                     </span>
                     <ValidityPicker
                       mode={tempMode}
@@ -718,11 +709,12 @@ export default function CreateShareModal({
                     }}
                   >
                     <div>
-                      <label className="label" htmlFor="create-rec-name">
-                        Person&apos;s Name
+                      <label className="share-field-label" htmlFor="create-rec-name">
+                        Person&apos;s name
                       </label>
                       <input
                         id="create-rec-name"
+                        name="recipientName"
                         type="text"
                         required
                         className="input"
@@ -733,11 +725,12 @@ export default function CreateShareModal({
                       />
                     </div>
                     <div>
-                      <label className="label" htmlFor="create-rec-email">
-                        Email Address
+                      <label className="share-field-label" htmlFor="create-rec-email">
+                        Email address
                       </label>
                       <input
                         id="create-rec-email"
+                        name="recipientEmail"
                         type="email"
                         required
                         className="input"
@@ -750,41 +743,32 @@ export default function CreateShareModal({
                   </div>
 
                   <div>
-                    <span className="label" style={{ display: 'block', marginBottom: 6 }}>
-                      4-Digit Access PIN
+                    <span className="share-field-label">
+                      4-digit Access PIN
                     </span>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                    <div className="share-filter-pills" style={{ marginBottom: pinMode === 'custom' ? 8 : 0 }}>
                       <button
                         type="button"
                         onClick={() => setPinMode('random')}
-                        className="btn btn-ghost"
-                        style={{
-                          fontSize: 12,
-                          padding: '5px 10px',
-                          borderColor: pinMode === 'random' ? 'var(--accent)' : 'var(--border)',
-                          color: pinMode === 'random' ? 'var(--accent)' : 'var(--text-secondary)',
-                          background: pinMode === 'random' ? 'var(--accent-subtle)' : 'transparent',
-                        }}
+                        className="share-filter-pill"
+                        data-active={pinMode === 'random' ? 'true' : 'false'}
                       >
                         Auto-Generate
                       </button>
                       <button
                         type="button"
                         onClick={() => setPinMode('custom')}
-                        className="btn btn-ghost"
-                        style={{
-                          fontSize: 12,
-                          padding: '5px 10px',
-                          borderColor: pinMode === 'custom' ? 'var(--accent)' : 'var(--border)',
-                          color: pinMode === 'custom' ? 'var(--accent)' : 'var(--text-secondary)',
-                          background: pinMode === 'custom' ? 'var(--accent-subtle)' : 'transparent',
-                        }}
+                        className="share-filter-pill"
+                        data-active={pinMode === 'custom' ? 'true' : 'false'}
                       >
                         Set Custom PIN
                       </button>
                     </div>
                     {pinMode === 'custom' && (
                       <input
+                        id="create-rec-custom-pin"
+                        name="customPin"
+                        aria-label="Custom 4-digit Access PIN"
                         type="text"
                         inputMode="numeric"
                         maxLength={4}
@@ -792,14 +776,18 @@ export default function CreateShareModal({
                         placeholder="Enter 4 digits (e.g. 4829)"
                         value={customPin}
                         onChange={(e) => setCustomPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                        style={{ width: '100%', fontFamily: 'monospace', letterSpacing: '0.2em' }}
+                        style={{
+                          width: '100%',
+                          fontFamily: 'var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace',
+                          letterSpacing: '0.2em',
+                        }}
                       />
                     )}
                   </div>
 
                   <div>
-                    <span className="label" style={{ display: 'block', marginBottom: 6 }}>
-                      2. How long should access remain active?
+                    <span className="share-field-label">
+                      How long should access remain active?
                     </span>
                     <ValidityPicker
                       mode={recAccessType}
@@ -845,24 +833,20 @@ export default function CreateShareModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="btn btn-primary"
-                style={{
-                  background: 'var(--accent)',
-                  color: '#000000',
-                  fontWeight: 800,
-                  gap: 6,
-                }}
+                className="btn share-primary-btn"
               >
-                <KeyRound size={14} />
-                {submitting
-                  ? 'Creating...'
-                  : method === 'public_lifetime'
-                  ? publicEnabled
-                    ? 'Show Public Link'
-                    : 'Enable Public Link'
-                  : method === 'temporary_link'
-                  ? 'Create Temporary Link'
-                  : 'Create Access'}
+                <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                <span>
+                  {submitting
+                    ? 'Creating...'
+                    : method === 'public_lifetime'
+                    ? publicEnabled
+                      ? 'Show Public Link'
+                      : 'Enable Public Link'
+                    : method === 'temporary_link'
+                    ? 'Create Temporary Link'
+                    : 'Create Access'}
+                </span>
               </button>
             </div>
           </form>

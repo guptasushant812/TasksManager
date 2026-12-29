@@ -342,7 +342,7 @@ export default function RecipientDetailsModal({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(175px, 100%), 1fr))',
               gap: 10,
             }}
           >
@@ -354,8 +354,8 @@ export default function RecipientDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Email</div>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Email</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>
                 {displayRecipient.email}
               </div>
             </div>
@@ -367,7 +367,7 @@ export default function RecipientDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Status</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Status</div>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)', textTransform: 'capitalize' }}>
                 {displayRecipient.effectiveStatus.replace('_', ' ')}
               </div>
@@ -380,7 +380,7 @@ export default function RecipientDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Created</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Created</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                 {displayRecipient.createdAtIST || displayRecipient.pinCreatedAtIST || '—'}
               </div>
@@ -393,7 +393,7 @@ export default function RecipientDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Expiration</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Expiration</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                 {displayRecipient.expiresAtIST || 'Lifetime'}
               </div>
@@ -406,7 +406,7 @@ export default function RecipientDetailsModal({
                 padding: 12,
                 borderRadius: 'var(--radius-lg)',
                 background: 'var(--accent-subtle)',
-                border: '1px solid rgba(16, 185, 129, 0.35)',
+                border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
@@ -558,7 +558,7 @@ export default function RecipientDetailsModal({
                       fontSize: 12,
                       gap: 5,
                       color: 'var(--accent)',
-                      border: '1px solid rgba(16, 185, 129, 0.35)',
+                      border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
                       borderRadius: 'var(--radius-md)',
                       background: 'var(--accent-subtle)',
                     }}

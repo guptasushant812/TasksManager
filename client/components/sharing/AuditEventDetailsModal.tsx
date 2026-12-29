@@ -142,77 +142,62 @@ export default function AuditEventDetailsModal({
         >
           {activeEvent.details && (
             <div className="share-conditional-panel">
-              <span className="label" style={{ display: 'block' }}>
-                Summary
-              </span>
+              <span className="share-kv-key">Summary</span>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
                 {activeEvent.details}
               </p>
             </div>
           )}
 
-          <div className="share-audit-detail-grid">
-            <div className="share-audit-detail-cell">
-              <span className="label">Outcome</span>
-              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                {outcome.label}
-              </span>
+          <div className="share-kv-grid">
+            <div className="share-kv-row">
+              <span className="share-kv-key">Outcome</span>
+              <span className="share-kv-value">{outcome.label}</span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Timestamp (IST)</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Timestamp (IST)</span>
+              <span className="share-kv-value">
                 {activeEvent.timestampIST || 'Information unavailable'}
               </span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Actor</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Actor</span>
+              <span className="share-kv-value">
                 {formatAuditActorLabel(activeEvent.actorType)}
               </span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Recipient</span>
-              <span
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                  overflowWrap: 'anywhere',
-                }}
-              >
-                {personLabel}
-              </span>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Recipient</span>
+              <span className="share-kv-value">{personLabel}</span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Related Sharing Link</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                {relatedLinkLabel}
-              </span>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Related sharing link</span>
+              <span className="share-kv-value">{relatedLinkLabel}</span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Session Reference</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Session reference</span>
+              <span className="share-kv-value">
                 {activeEvent.sessionId ? 'Session recorded' : 'No session associated'}
               </span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Browser &amp; OS</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Browser &amp; OS</span>
+              <span className="share-kv-value">
                 {browserOsLabel === 'Unknown browser on Unknown OS'
                   ? 'Information unavailable'
                   : browserOsLabel}
               </span>
             </div>
 
-            <div className="share-audit-detail-cell">
-              <span className="label">Network (Masked IP)</span>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div className="share-kv-row">
+              <span className="share-kv-key">Network (masked IP)</span>
+              <span className="share-kv-value">
                 {displayIp === 'Unavailable' ? 'Information unavailable' : displayIp}
               </span>
             </div>

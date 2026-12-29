@@ -211,7 +211,7 @@ export default function RecipientAccessModal({
                 padding: '10px 12px',
                 borderRadius: 'var(--radius-lg)',
                 background: 'var(--accent-subtle)',
-                border: '1px solid rgba(16, 185, 129, 0.22)',
+                border: '1px solid color-mix(in srgb, var(--accent) 25%, transparent)',
                 fontSize: 12.5,
                 color: 'var(--text-secondary)',
               }}
@@ -228,10 +228,10 @@ export default function RecipientAccessModal({
 
             {mode !== 'restore' && (
               <div>
-                <span className="label" style={{ display: 'block', marginBottom: 6 }}>
-                  Action Type
+                <span className="share-field-label">
+                  Action type
                 </span>
-                <div style={{ display: 'flex', gap: 8 }}>
+                <div className="share-filter-pills">
                   {([
                     { value: 'set', label: 'Set Policy / Window' },
                     { value: 'extend', label: 'Extend Current Expiry' },
@@ -240,14 +240,8 @@ export default function RecipientAccessModal({
                       key={item.value}
                       type="button"
                       onClick={() => setUpdateKind(item.value)}
-                      className="btn btn-ghost"
-                      style={{
-                        padding: '5px 10px',
-                        fontSize: 12,
-                        borderColor: updateKind === item.value ? 'var(--accent)' : 'var(--border)',
-                        color: updateKind === item.value ? 'var(--accent)' : 'var(--text-secondary)',
-                        background: updateKind === item.value ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
-                      }}
+                      className="share-filter-pill"
+                      data-active={updateKind === item.value ? 'true' : 'false'}
                     >
                       {item.label}
                     </button>
@@ -257,8 +251,8 @@ export default function RecipientAccessModal({
             )}
 
             <div>
-              <span className="label" style={{ display: 'block', marginBottom: 8 }}>
-                Validity Rule
+              <span className="share-field-label">
+                Validity rule
               </span>
               <ValidityPicker
                 mode={accessChoice}
@@ -300,15 +294,8 @@ export default function RecipientAccessModal({
             </button>
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn share-primary-btn"
               disabled={saving}
-              style={{
-                background: 'var(--accent)',
-                color: '#000000',
-                fontWeight: 800,
-                minHeight: 38,
-                padding: '7px 18px',
-              }}
             >
               {saving ? 'Saving...' : mode === 'restore' ? 'Restore Access' : 'Save Access'}
             </button>

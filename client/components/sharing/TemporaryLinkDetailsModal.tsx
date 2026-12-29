@@ -296,7 +296,7 @@ export default function TemporaryLinkDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Status</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Status</div>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)', textTransform: 'capitalize' }}>
                 {displayStatus}
               </div>
@@ -309,7 +309,7 @@ export default function TemporaryLinkDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Created</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Created</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                 {displayLink.createdAtIST || displayLink.startsAtIST || '—'}
               </div>
@@ -322,7 +322,7 @@ export default function TemporaryLinkDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Expires</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Expires</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                 {displayLink.expiresAtIST || '—'}
               </div>
@@ -335,7 +335,7 @@ export default function TemporaryLinkDetailsModal({
                 border: '1px solid var(--border)',
               }}
             >
-              <div className="label" style={{ marginBottom: 4 }}>Visits</div>
+              <div className="share-kv-key" style={{ marginBottom: 4 }}>Visits</div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                 {displayLink.visitCount}
               </div>
@@ -431,8 +431,7 @@ export default function TemporaryLinkDetailsModal({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={handleSaveExpiration}
-                    className="btn btn-primary"
-                    style={{ background: 'var(--accent)', color: '#000000', fontWeight: 800 }}
+                    className="btn share-primary-btn"
                   >
                     {busyAction === 'edit' ? 'Saving...' : 'Save Expiration'}
                   </button>

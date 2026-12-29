@@ -43,7 +43,7 @@ export default function ValidityPicker({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      <div className="share-filter-pills">
         {options.map((opt) => {
           const active = mode === opt.value;
           return (
@@ -51,14 +51,8 @@ export default function ValidityPicker({
               key={opt.value}
               type="button"
               onClick={() => onModeChange(opt.value)}
-              className="btn btn-ghost"
-              style={{
-                fontSize: 12,
-                padding: '5px 10px',
-                borderColor: active ? 'var(--accent)' : 'var(--border)',
-                color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                background: active ? 'var(--accent-subtle)' : 'transparent',
-              }}
+              className="share-filter-pill"
+              data-active={active ? 'true' : 'false'}
             >
               {opt.label}
             </button>
@@ -69,6 +63,8 @@ export default function ValidityPicker({
       {mode === 'duration' && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <input
+            id="validity-duration-value"
+            name="durationValue"
             type="number"
             min={1}
             max={365}
@@ -76,26 +72,32 @@ export default function ValidityPicker({
             className="input"
             value={durationValue}
             onChange={(e) => onDurationValueChange(Math.max(1, Number(e.target.value) || 1))}
-            style={{ width: 80 }}
+            style={{ width: 72, color: 'var(--text-primary)' }}
           />
-          <select
-            aria-label="Duration unit"
-            className="input"
-            value={durationUnit}
-            onChange={(e) => onDurationUnitChange(e.target.value as DurationUnit)}
-            style={{ flex: '1 1 110px' }}
-          >
-            {DURATION_UNITS.map((u) => (
-              <option key={u.value} value={u.value}>
-                {u.label}
-              </option>
-            ))}
-          </select>
+          <div className="share-filter-pills" role="group" aria-label="Duration unit">
+            {DURATION_UNITS.map((u) => {
+              const active = durationUnit === u.value;
+              return (
+                <button
+                  key={u.value}
+                  type="button"
+                  onClick={() => onDurationUnitChange(u.value)}
+                  aria-pressed={active}
+                  className="share-filter-pill"
+                  data-active={active ? 'true' : 'false'}
+                >
+                  {u.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {mode === 'custom_date' && (
         <input
+          id="validity-custom-expiry"
+          name="customExpiresAt"
           type="datetime-local"
           aria-label="Custom expiration date and time in IST"
           className="input"
@@ -114,16 +116,16 @@ export default function ValidityPicker({
       {onStartModeChange && onCustomStartDateChange && (
         <div
           style={{
-            marginTop: 4,
+            marginTop: 2,
             paddingTop: 8,
-            borderTop: '1px dashed var(--border)',
+            borderTop: '1px solid var(--border-subtle)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 8,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+          <div className="share-filter-pills">
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500, marginRight: 2 }}>
               Activation:
             </span>
             {(['now', 'scheduled'] as const).map((opt) => {
@@ -133,14 +135,8 @@ export default function ValidityPicker({
                   key={opt}
                   type="button"
                   onClick={() => onStartModeChange(opt)}
-                  className="btn btn-ghost"
-                  style={{
-                    fontSize: 11.5,
-                    padding: '3px 9px',
-                    borderColor: active ? 'var(--accent)' : 'var(--border)',
-                    color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                    background: active ? 'var(--accent-subtle)' : 'transparent',
-                  }}
+                  className="share-filter-pill"
+                  data-active={active ? 'true' : 'false'}
                 >
                   {opt === 'now' ? 'Start Immediately' : 'Schedule Start (IST)'}
                 </button>
@@ -149,6 +145,8 @@ export default function ValidityPicker({
           </div>
           {startMode === 'scheduled' && (
             <input
+              id="validity-scheduled-start"
+              name="customStartsAt"
               type="datetime-local"
               aria-label="Scheduled start date and time in IST"
               className="input"

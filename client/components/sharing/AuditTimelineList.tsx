@@ -1,7 +1,7 @@
 'use client';
 import { Activity, Trash2 } from 'lucide-react';
 import { AuditEvent } from '@/types/sharing';
-import { formatDisplayIp } from '@/lib/sharingUtils';
+import { formatAuditEventLabel, formatDisplayIp } from '@/lib/sharingUtils';
 
 interface AuditTimelineListProps {
   audits: AuditEvent[];
@@ -96,7 +96,7 @@ export default function AuditTimelineList({
                 }}
               >
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {audit.eventType.replace(/_/g, ' ').toUpperCase()}
+                  {formatAuditEventLabel(audit.eventType)}
                 </span>
                 <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {audit.timestampIST || '—'}
