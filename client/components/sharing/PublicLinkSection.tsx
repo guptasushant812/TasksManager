@@ -77,11 +77,15 @@ export default function PublicLinkSection({
   };
 
   return (
-    <section aria-labelledby="public-link-heading" className="share-section-card">
+    <section
+      aria-labelledby="public-link-heading"
+      className="share-public-card"
+      data-active={publicEnabled ? 'true' : 'false'}
+    >
       <div className="share-section-head">
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 11, minWidth: 0 }}>
+        <div className="share-section-title-group">
           <div className="share-section-icon" data-active={publicEnabled ? 'true' : 'false'}>
-            <Globe size={18} />
+            <Globe size={18} strokeWidth={1.75} aria-hidden="true" />
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -120,16 +124,7 @@ export default function PublicLinkSection({
 
       {publicEnabled && publicLink && (
         <div className="share-card-enter share-public-url-panel">
-          <div
-            className="share-url-row"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
+          <div className="share-url-row">
             <div className="share-url-input-group">
               <input
                 id="public-sharing-url"
@@ -139,17 +134,7 @@ export default function PublicLinkSection({
                 aria-label="Permanent public sharing URL"
                 value={resolvedShareUrl}
                 onClick={(e) => (e.target as HTMLInputElement).select()}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  height: 30,
-                  border: 'none',
-                  outline: 'none',
-                  background: 'transparent',
-                  color: 'var(--accent)',
-                  fontFamily: 'monospace',
-                  fontSize: 12.5,
-                }}
+                className="share-url-readonly-input"
               />
               <a
                 href={resolvedShareUrl || '#'}
@@ -159,7 +144,7 @@ export default function PublicLinkSection({
                 title="Open link"
                 className="share-url-preview-link"
               >
-                <ExternalLink size={14} />
+                <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
               </a>
               <button
                 type="button"
@@ -171,20 +156,10 @@ export default function PublicLinkSection({
                     setTimeout(() => setCopied(false), 2000);
                   }
                 }}
-                className="btn btn-primary"
-                style={{
-                  background: 'var(--accent)',
-                  color: '#000000',
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                  minHeight: 30,
-                  padding: '0 12px',
-                  gap: 5,
-                  borderRadius: 6,
-                }}
+                className="btn share-url-copy-btn"
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : <Copy size={13} strokeWidth={1.75} aria-hidden="true" />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
 
@@ -192,7 +167,7 @@ export default function PublicLinkSection({
               {publicLink.lastRegeneratedAtIST && (
                 <span
                   title={`Last regenerated: ${publicLink.lastRegeneratedAtIST}`}
-                  style={{ fontSize: 12, color: 'var(--text-muted)' }}
+                  className="share-meta-timestamp"
                 >
                   Updated {publicLink.lastRegeneratedAtIST.replace(/:\d{2}\s+(AM|PM)\s+IST$/i, ' $1')}
                 </span>
@@ -201,16 +176,10 @@ export default function PublicLinkSection({
                 type="button"
                 disabled={busy}
                 onClick={() => setConfirmAction('regenerate')}
-                className="btn btn-ghost"
-                style={{
-                  fontSize: 12.5,
-                  minHeight: 34,
-                  padding: '0 12px',
-                  gap: 5,
-                }}
+                className="btn btn-ghost share-compact-btn"
               >
-                <RefreshCw size={12} />
-                Regenerate
+                <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
+                <span>Regenerate</span>
               </button>
             </div>
           </div>

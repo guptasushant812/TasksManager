@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Search,
   ShieldOff,
+  Users,
 } from 'lucide-react';
 import { copyToClipboard } from '@/lib/sharingUtils';
 import { showSuccessToast } from '@/lib/toast';
@@ -57,7 +58,7 @@ export default function RecipientsPanel({
   return (
     <section aria-labelledby="people-access-heading" className="share-access-subsection">
       <div className="share-subsection-header">
-        <div>
+        <div className="share-subsection-copy">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <h2 id="people-access-heading" className="share-subsection-title">
               People with Access
@@ -72,11 +73,10 @@ export default function RecipientsPanel({
         <button
           type="button"
           onClick={onAddPerson}
-          className="btn btn-ghost"
-          style={{ fontSize: 12.5, gap: 5, flexShrink: 0 }}
+          className="btn btn-ghost share-compact-btn"
         >
-          <Plus size={14} />
-          Add Person
+          <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>Add Person</span>
         </button>
       </div>
 
@@ -85,9 +85,11 @@ export default function RecipientsPanel({
           <div style={{ position: 'relative', flex: '1 1 220px' }}>
             <Search
               size={14}
+              strokeWidth={1.75}
+              aria-hidden="true"
               style={{
                 position: 'absolute',
-                left: 10,
+                left: 11,
                 top: '50%',
                 transform: 'translateY(-50%)',
                 color: 'var(--text-muted)',
@@ -102,11 +104,11 @@ export default function RecipientsPanel({
               placeholder="Search by name or email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ width: '100%', paddingLeft: 32 }}
+              style={{ width: '100%', paddingLeft: 34 }}
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div className="share-filter-pills">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -118,14 +120,8 @@ export default function RecipientsPanel({
                 key={opt.id}
                 type="button"
                 onClick={() => setFilter(opt.id)}
-                className="btn btn-ghost"
-                style={{
-                  fontSize: 12,
-                  padding: '5px 10px',
-                  borderColor: filter === opt.id ? 'var(--accent)' : 'var(--border)',
-                  color: filter === opt.id ? 'var(--accent)' : 'var(--text-secondary)',
-                  background: filter === opt.id ? 'var(--accent-subtle)' : 'transparent',
-                }}
+                className="share-filter-pill"
+                data-active={filter === opt.id ? 'true' : 'false'}
               >
                 {opt.label}
               </button>
@@ -135,19 +131,31 @@ export default function RecipientsPanel({
       )}
 
       {recipients.length === 0 ? (
-        <div className="share-empty-box">
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No one has been invited yet.
-          </p>
+        <div className="share-empty-state">
+          <div className="share-empty-icon" aria-hidden="true">
+            <Users size={16} strokeWidth={1.75} />
+          </div>
+          <div className="share-empty-copy">
+            <p className="share-empty-title">No one has been invited yet</p>
+            <p className="share-empty-desc">
+              Invite specific people with their email and a reusable 4-digit PIN.
+            </p>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="share-empty-box">
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No matching people found.
-          </p>
+        <div className="share-empty-state">
+          <div className="share-empty-icon" aria-hidden="true">
+            <Search size={16} strokeWidth={1.75} />
+          </div>
+          <div className="share-empty-copy">
+            <p className="share-empty-title">No matching people found</p>
+            <p className="share-empty-desc">
+              Try a different name, email, or status filter.
+            </p>
+          </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="share-list-surface">
           {filtered.map((rec) => {
             const isEligible =
               rec.effectiveStatus === 'active' ||
@@ -165,7 +173,7 @@ export default function RecipientsPanel({
               {
                 id: 'details',
                 label: 'View Details & Devices',
-                icon: <Eye size={14} />,
+                icon: <Eye size={14} strokeWidth={1.75} />,
                 onSelect: () => onOpenDetails(rec),
               },
               ...(isEligible
@@ -173,19 +181,19 @@ export default function RecipientsPanel({
                     {
                       id: 'edit',
                       label: 'Edit Access Window',
-                      icon: <Calendar size={14} />,
+                      icon: <Calendar size={14} strokeWidth={1.75} />,
                       onSelect: () => onEditAccess(rec, 'edit'),
                     },
                     {
                       id: 'reset-pin',
                       label: 'Reset Access PIN',
-                      icon: <RefreshCw size={14} />,
+                      icon: <RefreshCw size={14} strokeWidth={1.75} />,
                       onSelect: () => onRequestResetPin(rec),
                     },
                     {
                       id: 'revoke',
                       label: 'Revoke Access',
-                      icon: <ShieldOff size={14} />,
+                      icon: <ShieldOff size={14} strokeWidth={1.75} />,
                       variant: 'danger' as const,
                       onSelect: () => onRequestRevoke(rec),
                     },
@@ -194,7 +202,7 @@ export default function RecipientsPanel({
                     {
                       id: 'restore',
                       label: 'Restore Access',
-                      icon: <RotateCcw size={14} />,
+                      icon: <RotateCcw size={14} strokeWidth={1.75} />,
                       variant: 'accent' as const,
                       onSelect: () => onEditAccess(rec, 'restore'),
                     },
@@ -204,7 +212,7 @@ export default function RecipientsPanel({
                     {
                       id: 'hide',
                       label: 'Hide from List',
-                      icon: <EyeOff size={14} />,
+                      icon: <EyeOff size={14} strokeWidth={1.75} />,
                       onSelect: () => onRequestHide(rec),
                     },
                   ]
@@ -212,15 +220,13 @@ export default function RecipientsPanel({
             ];
 
             return (
-              <div key={rec._id} className="share-interactive-card share-row-card">
+              <div key={rec._id} className="share-list-row">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 260px' }}>
                   <div className="share-avatar-circle">{initials || '?'}</div>
 
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
-                        {rec.name}
-                      </span>
+                      <span className="share-row-primary-text">{rec.name}</span>
                       <ShareStatusBadge status={rec.effectiveStatus} />
                       {rec.activeSessionCount > 0 && (
                         <span className="share-connected-dot">
@@ -241,8 +247,8 @@ export default function RecipientsPanel({
                     </div>
                     <div className="share-row-meta">
                       <span>
-                        Expires:{' '}
-                        <strong style={{ color: 'var(--text-primary)' }}>
+                        Expires{' '}
+                        <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
                           {rec.expiresAtIST || 'Lifetime'}
                         </strong>
                       </span>
@@ -267,11 +273,10 @@ export default function RecipientsPanel({
                           setTimeout(() => setCopiedId(null), 2000);
                         }
                       }}
-                      className="btn btn-ghost"
-                      style={{ fontSize: 12.5, gap: 5 }}
+                      className="btn btn-ghost share-compact-btn"
                     >
-                      {copiedId === rec._id ? <Check size={13} /> : <Copy size={13} />}
-                      {copiedId === rec._id ? 'Copied' : 'Copy Link'}
+                      {copiedId === rec._id ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : <Copy size={13} strokeWidth={1.75} aria-hidden="true" />}
+                      <span>{copiedId === rec._id ? 'Copied' : 'Copy Link'}</span>
                     </button>
                   )}
 

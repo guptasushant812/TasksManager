@@ -29,7 +29,7 @@ export default function TemporaryLinksPanel({
   return (
     <section aria-labelledby="temp-links-heading" className="share-access-subsection">
       <div className="share-subsection-header">
-        <div>
+        <div className="share-subsection-copy">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <h2 id="temp-links-heading" className="share-subsection-title">
               Temporary Links
@@ -44,11 +44,10 @@ export default function TemporaryLinksPanel({
         <button
           type="button"
           onClick={onCreateTempLink}
-          className="btn btn-ghost"
-          style={{ fontSize: 12.5, gap: 5, flexShrink: 0 }}
+          className="btn btn-ghost share-compact-btn"
         >
-          <Plus size={14} />
-          Create Temporary Link
+          <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>Create Temporary Link</span>
         </button>
       </div>
 
@@ -59,13 +58,19 @@ export default function TemporaryLinksPanel({
       )}
 
       {links.length === 0 ? (
-        <div className="share-empty-box">
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            No temporary links yet.
-          </p>
+        <div className="share-empty-state">
+          <div className="share-empty-icon" aria-hidden="true">
+            <Clock size={16} strokeWidth={1.75} />
+          </div>
+          <div className="share-empty-copy">
+            <p className="share-empty-title">No temporary links yet</p>
+            <p className="share-empty-desc">
+              Create a time-limited link for reviews or short-term sharing.
+            </p>
+          </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="share-list-surface">
           {links.map((link) => {
             const isEligible =
               link.effectiveStatus === 'active' || link.effectiveStatus === 'scheduled';
@@ -79,7 +84,7 @@ export default function TemporaryLinksPanel({
               {
                 id: 'details',
                 label: 'View Details & Activity',
-                icon: <Eye size={14} />,
+                icon: <Eye size={14} strokeWidth={1.75} />,
                 onSelect: () => onOpenDetails(link),
               },
               ...(isEligible
@@ -87,13 +92,13 @@ export default function TemporaryLinksPanel({
                     {
                       id: 'edit',
                       label: 'Edit Expiration',
-                      icon: <Calendar size={14} />,
+                      icon: <Calendar size={14} strokeWidth={1.75} />,
                       onSelect: () => onOpenDetails(link),
                     },
                     {
                       id: 'revoke',
                       label: 'Revoke Link',
-                      icon: <ShieldOff size={14} />,
+                      icon: <ShieldOff size={14} strokeWidth={1.75} />,
                       variant: 'danger' as const,
                       onSelect: () => onRequestRevoke(link),
                     },
@@ -104,7 +109,7 @@ export default function TemporaryLinksPanel({
                     {
                       id: 'hide',
                       label: 'Hide from List',
-                      icon: <EyeOff size={14} />,
+                      icon: <EyeOff size={14} strokeWidth={1.75} />,
                       onSelect: () => onRequestHide(link),
                     },
                   ]
@@ -112,24 +117,27 @@ export default function TemporaryLinksPanel({
             ];
 
             return (
-              <div key={link._id} className="share-interactive-card share-row-card">
+              <div key={link._id} className="share-list-row">
                 <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)' }}>
+                    <span className="share-row-primary-text">
                       {link.label || `Temporary Link (${link.createdAtIST || link.startsAtIST || '—'})`}
                     </span>
                     <ShareStatusBadge status={displayStatus} />
                   </div>
                   <div className="share-row-meta">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <Clock size={12} />
-                      Expires:{' '}
-                      <strong style={{ color: 'var(--text-primary)' }}>
+                      <Clock size={12} strokeWidth={1.75} aria-hidden="true" />
+                      Expires{' '}
+                      <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
                         {link.expiresAtIST || '—'}
                       </strong>
                     </span>
                     <span>
-                      Visits: <strong style={{ color: 'var(--text-primary)' }}>{link.visitCount}</strong>
+                      Visits:{' '}
+                      <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                        {link.visitCount}
+                      </strong>
                     </span>
                     <span>Last access: {link.lastAccessedAtIST || 'Never'}</span>
                   </div>
@@ -146,11 +154,10 @@ export default function TemporaryLinksPanel({
                           setTimeout(() => setCopiedId(null), 2000);
                         }
                       }}
-                      className="btn btn-ghost"
-                      style={{ fontSize: 12.5, gap: 5 }}
+                      className="btn btn-ghost share-compact-btn"
                     >
-                      {copiedId === link._id ? <Check size={13} /> : <Copy size={13} />}
-                      {copiedId === link._id ? 'Copied' : 'Copy Link'}
+                      {copiedId === link._id ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : <Copy size={13} strokeWidth={1.75} aria-hidden="true" />}
+                      <span>{copiedId === link._id ? 'Copied' : 'Copy Link'}</span>
                     </button>
                   )}
 

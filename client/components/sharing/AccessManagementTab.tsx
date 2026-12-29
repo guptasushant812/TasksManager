@@ -117,7 +117,7 @@ export default function AccessManagementTab({
             padding: 14,
             borderRadius: 'var(--radius-md)',
             background: 'var(--accent-subtle)',
-            border: '1px solid rgba(16, 185, 129, 0.35)',
+            border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
