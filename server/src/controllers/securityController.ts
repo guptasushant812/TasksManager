@@ -13,6 +13,7 @@ import {
   blockAccessIdentity,
   unblockAccessIdentity,
 } from '../services/securityIncidentService';
+import { emitSharingSessionEvent } from '../services/sharingEventsService';
 
 function getCurrentOwnerToken(req: Request): string | null {
   const cookies = parseCookies(req.headers.cookie);
@@ -103,6 +104,8 @@ export async function revokeOwnerSession(req: Request, res: Response, next: Next
       details: `Owner login session revoked (${session.browser} on ${session.os})`,
     });
 
+    emitSharingSessionEvent({ type: 'owner_sessions_changed' });
+
     res.json({ success: true, message: 'Owner session revoked' });
   } catch (err) {
     next(err);
@@ -140,6 +143,8 @@ export async function revokeOtherOwnerSessions(req: Request, res: Response, next
       details: `Logged out ${result.modifiedCount || 0} other owner session(s)`,
       metadata: { revokedCount: result.modifiedCount || 0 },
     });
+
+    emitSharingSessionEvent({ type: 'owner_sessions_changed' });
 
     res.json({ success: true, revokedCount: result.modifiedCount || 0 });
   } catch (err) {

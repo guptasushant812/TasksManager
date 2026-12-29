@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { BASE_URL } from '@/lib/api';
+import { useVisitorPresence } from '@/hooks/useVisitorPresence';
 import RecipientPinGate, { AuthenticatedRecipientInfo } from '@/components/sharing/RecipientPinGate';
 import SharedStatusDashboard, {
   PublicStatusSkeleton,
@@ -251,6 +252,12 @@ export default function PublicStatusTokenPage() {
     };
   }, [token, loadPublicTasks, loadRecipientTasks, handleInvalidRecipientSession]);
 
+  useVisitorPresence({
+    enabled: Boolean(tasksData) && (!isPrivatePortal || Boolean(recipient)),
+    heartbeatPath: isPrivatePortal ? '/api/public/recipient/heartbeat' : '/api/public/links/heartbeat',
+    inactivePath: isPrivatePortal ? '/api/public/recipient/inactive' : '/api/public/links/inactive',
+  });
+
   // Live session & expiration check while the dashboard is open
   useEffect(() => {
     if (!tasksData) return;
@@ -293,17 +300,11 @@ export default function PublicStatusTokenPage() {
       }
     };
 
-    const interval = setInterval(verifyLive, 20_000);
+    const interval = setInterval(verifyLive, 60_000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void verifyLive();
     };
-    const onPageHide = () => {
-      if (!isPrivatePortal && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-        navigator.sendBeacon(`${BASE_URL}/api/public/links/inactive`);
-      }
-    };
     window.addEventListener('focus', verifyLive);
-    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibility);
 
     let expiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -320,7 +321,6 @@ export default function PublicStatusTokenPage() {
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', verifyLive);
-      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
       if (expiryTimer) clearTimeout(expiryTimer);
     };

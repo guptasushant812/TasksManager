@@ -24,6 +24,9 @@ import {
   isIdentityBlocked,
   recordSecurityIncident,
 } from '../services/securityIncidentService';
+import { emitSharingSessionEvent } from '../services/sharingEventsService';
+
+const HEARTBEAT_MIN_WRITE_MS = 15_000;
 
 export const RECIPIENT_SESSION_COOKIE = 'tasksmanager_shared_session';
 const SESSION_REPLACED_REASON = 'Replaced by new authentication';
@@ -704,6 +707,13 @@ export async function verifyAccessPin(req: Request, res: Response, next: NextFun
     void replacedCount;
     void supersededByNewer;
 
+    if (!supersededByNewer && createdSession) {
+      emitSharingSessionEvent({
+        type: 'shared_session_upserted',
+        session: createdSession.toObject({ virtuals: true }),
+      });
+    }
+
     const cookieMaxAge = Math.max(1000, sessionExpiresAt.getTime() - now.getTime());
     res.cookie(RECIPIENT_SESSION_COOKIE, sessionToken, getSessionCookieOptions(cookieMaxAge));
 
@@ -1018,6 +1028,10 @@ export async function getSharedTasks(req: Request, res: Response, next: NextFunc
     if (now.getTime() - new Date(session.lastActiveAt).getTime() > 60_000) {
       session.lastActiveAt = now;
       await session.save().catch(() => {});
+      emitSharingSessionEvent({
+        type: 'shared_session_upserted',
+        session: session.toObject({ virtuals: true }),
+      });
     }
 
     const payload = await fetchWorkspaceStatusTasks(now);
@@ -1050,6 +1064,10 @@ export async function logoutRecipient(req: Request, res: Response, next: NextFun
         session.status = 'logged_out';
         session.loggedOutAt = new Date();
         await session.save();
+        emitSharingSessionEvent({
+          type: 'shared_session_removed',
+          sessionId: String(session._id),
+        });
 
         await recordShareAudit({
           req,
@@ -1067,6 +1085,70 @@ export async function logoutRecipient(req: Request, res: Response, next: NextFun
 
     res.clearCookie(RECIPIENT_SESSION_COOKIE, getSessionCookieOptions());
     res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function heartbeatRecipientSession(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionToken = cookies[RECIPIENT_SESSION_COOKIE];
+    if (!sessionToken) {
+      res.status(403).json({ status: 'session_ended', error: 'Session ended' });
+      return;
+    }
+
+    const now = new Date();
+    const tokenHash = hashSharedSessionToken(sessionToken);
+    const session = await SharedSession.findOne({
+      sessionTokenHash: tokenHash,
+      accessMethod: 'private_recipient',
+      status: 'active',
+    });
+    if (!session || new Date(session.expiresAt).getTime() <= now.getTime()) {
+      res.status(403).json({ status: 'session_ended', error: 'Session ended' });
+      return;
+    }
+
+    if (now.getTime() - new Date(session.lastActiveAt).getTime() >= HEARTBEAT_MIN_WRITE_MS) {
+      session.lastActiveAt = now;
+      await session.save().catch(() => {});
+      emitSharingSessionEvent({
+        type: 'shared_session_upserted',
+        session: session.toObject({ virtuals: true }),
+      });
+    }
+
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function markRecipientSessionInactive(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionToken = cookies[RECIPIENT_SESSION_COOKIE];
+    if (sessionToken) {
+      const idleAt = new Date(Date.now() - 60_000);
+      const updated = await SharedSession.findOneAndUpdate(
+        {
+          sessionTokenHash: hashSharedSessionToken(sessionToken),
+          accessMethod: 'private_recipient',
+          status: 'active',
+        },
+        { $set: { lastActiveAt: idleAt } },
+        { new: true }
+      ).catch(() => null);
+      if (updated) {
+        emitSharingSessionEvent({
+          type: 'shared_session_upserted',
+          session: updated.toObject({ virtuals: true }),
+        });
+      }
+    }
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

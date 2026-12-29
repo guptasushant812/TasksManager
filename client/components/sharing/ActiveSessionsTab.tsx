@@ -15,7 +15,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, BASE_URL } from '@/lib/api';
+import { getPasswordUpdatedAt, getSessionToken } from '@/lib/sessionManager';
 import { showSuccessToast } from '@/lib/toast';
 import { broadcastSharingMutation } from '@/hooks/useSharingData';
 import { OwnerSessionItem, SharedSessionItem } from '@/types/sharing';
@@ -74,11 +75,13 @@ function OsIcon({ os }: { os?: string }) {
   return <Laptop size={13} aria-hidden="true" />;
 }
 
+const PRESENCE_ACTIVE_THRESHOLD_MS = 45_000;
+
 function isSessionCurrentlyLive(lastRaw?: string | null, nowMs: number = Date.now()): boolean {
   if (!lastRaw) return false;
   const t = new Date(lastRaw).getTime();
   if (Number.isNaN(t)) return false;
-  return nowMs - t <= 25_000;
+  return nowMs - t <= PRESENCE_ACTIVE_THRESHOLD_MS;
 }
 
 function getTimestampMs(raw?: string | null): number {
@@ -266,27 +269,201 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
     };
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') silentSync();
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+        silentSync();
+      }
     };
 
+    const upsertSession = (incoming: SharedSessionItem) => {
+      if (!incoming?._id) return;
+      setNowMs(Date.now());
+      if (incoming.status !== 'active') {
+        setPublicSessions((prev) => prev.filter((s) => s._id !== incoming._id));
+        setRecipientSessions((prev) => prev.filter((s) => s._id !== incoming._id));
+        return;
+      }
+      if (incoming.accessMethod === 'public_link') {
+        setPublicSessions((prev) => {
+          const idx = prev.findIndex((s) => s._id === incoming._id);
+          const next = idx === -1 ? [incoming, ...prev] : prev.map((s) => (s._id === incoming._id ? incoming : s));
+          lastSessionsRef.current.public = JSON.stringify(next);
+          return next;
+        });
+      } else if (incoming.accessMethod === 'private_recipient') {
+        setRecipientSessions((prev) => {
+          const idx = prev.findIndex((s) => s._id === incoming._id);
+          const next = idx === -1 ? [incoming, ...prev] : prev.map((s) => (s._id === incoming._id ? incoming : s));
+          lastSessionsRef.current.recipient = JSON.stringify(next);
+          return next;
+        });
+      }
+    };
+
+    const removeSession = (sessionId: string) => {
+      if (!sessionId) return;
+      setPublicSessions((prev) => {
+        const next = prev.filter((s) => s._id !== sessionId);
+        lastSessionsRef.current.public = JSON.stringify(next);
+        return next;
+      });
+      setRecipientSessions((prev) => {
+        const next = prev.filter((s) => s._id !== sessionId);
+        lastSessionsRef.current.recipient = JSON.stringify(next);
+        return next;
+      });
+    };
+
+    let cancelled = false;
+    let fallbackPollId: number | null = null;
+    let reconnectTimerId: number | null = null;
+    let reconnectAttempt = 0;
+    let streamController: AbortController | null = null;
+
+    const startFallbackPolling = () => {
+      if (fallbackPollId !== null) return;
+      fallbackPollId = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          setNowMs(Date.now());
+          void fetchSessions(true);
+        }
+      }, 30_000);
+    };
+
+    const stopFallbackPolling = () => {
+      if (fallbackPollId !== null) {
+        window.clearInterval(fallbackPollId);
+        fallbackPollId = null;
+      }
+    };
+
+    const handleStreamEvent = (eventName: string, rawData: string) => {
+      if (!rawData) return;
+      try {
+        if (eventName === 'shared_session_upserted') {
+          const payload = JSON.parse(rawData) as { session?: SharedSessionItem };
+          if (payload.session) upsertSession(payload.session);
+        } else if (eventName === 'shared_session_removed') {
+          const payload = JSON.parse(rawData) as { sessionId?: string };
+          if (payload.sessionId) removeSession(payload.sessionId);
+        } else if (eventName === 'owner_sessions_changed') {
+          void apiFetch<{ sessions: OwnerSessionItem[] }>('/api/sharing/owner-sessions', { silent: true })
+            .then((res) => {
+              const nextOwner = res.sessions || [];
+              lastSessionsRef.current.owner = JSON.stringify(nextOwner);
+              setOwnerSessions(nextOwner);
+            })
+            .catch(() => {});
+        }
+      } catch {}
+    };
+
+    const connectStream = async () => {
+      if (cancelled) return;
+      streamController?.abort();
+      const controller = new AbortController();
+      streamController = controller;
+
+      const sessionToken = getSessionToken();
+      const passwordUpdatedAt = getPasswordUpdatedAt();
+
+      try {
+        const res = await fetch(`${BASE_URL}/api/sharing/sessions/stream`, {
+          method: 'GET',
+          headers: {
+            Accept: 'text/event-stream',
+            'x-requested-with': 'XMLHttpRequest',
+            ...(sessionToken && { 'x-session-token': sessionToken }),
+            ...(passwordUpdatedAt && { 'x-password-updated-at': passwordUpdatedAt }),
+          },
+          credentials: 'include',
+          signal: controller.signal,
+        });
+
+        if (!res.ok || !res.body) {
+          throw new Error(`Stream failed with status ${res.status}`);
+        }
+
+        reconnectAttempt = 0;
+        stopFallbackPolling();
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let boundary = buffer.indexOf('\n\n');
+          while (boundary !== -1) {
+            const rawBlock = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            boundary = buffer.indexOf('\n\n');
+
+            if (!rawBlock.trim() || rawBlock.startsWith(':')) continue;
+            let eventName = 'message';
+            const dataLines: string[] = [];
+            for (const line of rawBlock.split('\n')) {
+              if (line.startsWith('event:')) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith('data:')) {
+                dataLines.push(line.slice(5).trim());
+              }
+            }
+            if (dataLines.length > 0) {
+              handleStreamEvent(eventName, dataLines.join('\n'));
+            }
+          }
+        }
+      } catch {
+        if (cancelled || controller.signal.aborted) return;
+        startFallbackPolling();
+      }
+
+      if (!cancelled && !controller.signal.aborted) {
+        const delayMs = Math.min(30_000, 2000 * Math.pow(2, reconnectAttempt));
+        reconnectAttempt += 1;
+        reconnectTimerId = window.setTimeout(() => {
+          void connectStream();
+        }, delayMs);
+      }
+    };
+
+    void connectStream();
+
     window.addEventListener('tasksmanagerSharingChanged', silentSync);
-    window.addEventListener('focus', silentSync);
     document.addEventListener('visibilitychange', handleVisibility);
 
-    const tickId = window.setInterval(() => {
-      setNowMs(Date.now());
-      if (document.visibilityState === 'visible') {
-        void fetchSessions(true);
-      }
-    }, 15_000);
-
     return () => {
-      window.clearInterval(tickId);
+      cancelled = true;
+      streamController?.abort();
+      if (reconnectTimerId !== null) window.clearTimeout(reconnectTimerId);
+      stopFallbackPolling();
       window.removeEventListener('tasksmanagerSharingChanged', silentSync);
-      window.removeEventListener('focus', silentSync);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [fetchSessions]);
+
+  // Schedule a single timer for the next live-to-inactive badge transition instead of polling.
+  useEffect(() => {
+    const allShared = [...publicSessions, ...recipientSessions];
+    let nextDelay = Infinity;
+    for (const s of allShared) {
+      const last = getTimestampMs(s.lastActiveAt);
+      if (!last) continue;
+      const remaining = last + PRESENCE_ACTIVE_THRESHOLD_MS - nowMs;
+      if (remaining > 0 && remaining < nextDelay) {
+        nextDelay = remaining;
+      }
+    }
+    if (!Number.isFinite(nextDelay)) return;
+    const timer = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, Math.max(250, nextDelay + 250));
+    return () => window.clearTimeout(timer);
+  }, [publicSessions, recipientSessions, nowMs]);
 
   useEffect(() => {
     if (confirmState?.kind !== 'block_shared') return;

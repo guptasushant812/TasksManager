@@ -25,6 +25,7 @@ import {
   withOptionalTransaction,
 } from '../services/shareAccessService';
 import { sendRecipientAccessPinEmail } from '../services/emailService';
+import { addOwnerSessionSubscriber, emitSharingSessionEvent } from '../services/sharingEventsService';
 import {
   calculateAccessWindow,
   calculateExtendedExpiration,
@@ -1241,6 +1242,10 @@ export async function listActiveSessions(req: Request, res: Response, next: Next
   }
 }
 
+export function streamActiveSessions(_req: Request, res: Response): void {
+  addOwnerSessionSubscriber(res);
+}
+
 export async function revokeAllSharedSessions(req: Request, res: Response, next: NextFunction) {
   try {
     const now = new Date();
@@ -1446,6 +1451,10 @@ export async function revokeSharedSession(req: Request, res: Response, next: Nex
         recipientEmail: session.email,
         sessionId: session._id,
         details: `Session revoked for ${session.device} (${session.browser})`,
+      });
+      emitSharingSessionEvent({
+        type: 'shared_session_removed',
+        sessionId: String(session._id),
       });
     }
 

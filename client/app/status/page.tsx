@@ -1,6 +1,7 @@
 'use client';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { BASE_URL } from '@/lib/api';
+import { useVisitorPresence } from '@/hooks/useVisitorPresence';
 import RecipientPinGate, { AuthenticatedRecipientInfo } from '@/components/sharing/RecipientPinGate';
 import SharedStatusDashboard, { SharedTasksPayload } from '@/components/sharing/SharedStatusDashboard';
 import SharedAccessNoticeCard from '@/components/sharing/SharedAccessNoticeCard';
@@ -131,6 +132,12 @@ function StatusPortalContent() {
   }, [loadRecipientTasks, handleInvalidSession]);
 
   // Live session & expiration check while the recipient dashboard is open
+  useVisitorPresence({
+    enabled: Boolean(recipient && tasksData),
+    heartbeatPath: '/api/public/recipient/heartbeat',
+    inactivePath: '/api/public/recipient/inactive',
+  });
+
   useEffect(() => {
     if (!recipient || !tasksData) return;
 
@@ -148,7 +155,7 @@ function StatusPortalContent() {
       }
     };
 
-    const interval = setInterval(verifyLiveSession, 10_000);
+    const interval = setInterval(verifyLiveSession, 60_000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void verifyLiveSession();
     };

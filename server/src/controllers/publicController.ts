@@ -26,6 +26,9 @@ import {
   recordShareAudit,
   revokePublicLinkSessions,
 } from '../services/shareAccessService';
+import { emitSharingSessionEvent } from '../services/sharingEventsService';
+
+const HEARTBEAT_MIN_WRITE_MS = 15_000;
 
 export const PUBLIC_SESSION_COOKIE = 'tasksmanager_public_session';
 export const PUBLIC_VISITOR_COOKIE = 'tasksmanager_visitor_id';
@@ -274,6 +277,10 @@ async function ensurePublicVisitorSession(
         if (now.getTime() - new Date(existingSession.lastActiveAt).getTime() > 12_000) {
           existingSession.lastActiveAt = now;
           await existingSession.save().catch(() => {});
+          emitSharingSessionEvent({
+            type: 'shared_session_upserted',
+            session: existingSession.toObject({ virtuals: true }),
+          });
         }
         return;
       }
@@ -294,6 +301,10 @@ async function ensurePublicVisitorSession(
         if (now.getTime() - new Date(existingVisitorSession.lastActiveAt).getTime() > 12_000) {
           existingVisitorSession.lastActiveAt = now;
           await existingVisitorSession.save().catch(() => {});
+          emitSharingSessionEvent({
+            type: 'shared_session_upserted',
+            session: existingVisitorSession.toObject({ virtuals: true }),
+          });
         }
         if (existingCookie) {
           // If the browser sent a cookie that didn't match (e.g. rotated/stale), sync it only if session is > 5s old
@@ -381,6 +392,11 @@ async function ensurePublicVisitorSession(
       temporaryLinkId: temporaryLink ? temporaryLink._id : null,
       sessionId: createdSession._id,
       details: 'Public visitor session created',
+    });
+
+    emitSharingSessionEvent({
+      type: 'shared_session_upserted',
+      session: createdSession.toObject({ virtuals: true }),
     });
   });
 }
@@ -651,6 +667,10 @@ export async function getPublicLinkTasks(req: Request, res: Response, next: Next
     if (now.getTime() - new Date(resolved.session.lastActiveAt).getTime() > 60_000) {
       resolved.session.lastActiveAt = now;
       await resolved.session.save().catch(() => {});
+      emitSharingSessionEvent({
+        type: 'shared_session_upserted',
+        session: resolved.session.toObject({ virtuals: true }),
+      });
     }
 
     const recentVisit = await SharedAccessAudit.findOne({
@@ -697,6 +717,10 @@ export async function logoutPublicLinkSession(req: Request, res: Response, next:
       if (session) {
         session.status = 'logged_out';
         await session.save();
+        emitSharingSessionEvent({
+          type: 'shared_session_removed',
+          sessionId: String(session._id),
+        });
         await recordShareAudit({
           req,
           eventType: 'manual_logout',
@@ -716,20 +740,51 @@ export async function logoutPublicLinkSession(req: Request, res: Response, next:
   }
 }
 
+export async function heartbeatPublicLinkSession(req: Request, res: Response, next: NextFunction) {
+  try {
+    const now = new Date();
+    const resolved = await resolveActivePublicSession(req, res, now);
+    if (!resolved.valid) {
+      res.status(403).json({ error: resolved.reason });
+      return;
+    }
+
+    if (now.getTime() - new Date(resolved.session.lastActiveAt).getTime() >= HEARTBEAT_MIN_WRITE_MS) {
+      resolved.session.lastActiveAt = now;
+      await resolved.session.save().catch(() => {});
+      emitSharingSessionEvent({
+        type: 'shared_session_upserted',
+        session: resolved.session.toObject({ virtuals: true }),
+      });
+    }
+
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function markPublicSessionInactive(req: Request, res: Response, next: NextFunction) {
   try {
     const cookies = parseCookies(req.headers.cookie);
     const rawSessionToken = cookies[PUBLIC_SESSION_COOKIE];
     if (rawSessionToken) {
-      const idleAt = new Date(Date.now() - 30_000);
-      await SharedSession.updateOne(
+      const idleAt = new Date(Date.now() - 60_000);
+      const updated = await SharedSession.findOneAndUpdate(
         {
           sessionTokenHash: hashSharedSessionToken(rawSessionToken),
           accessMethod: 'public_link',
           status: 'active',
         },
-        { $set: { lastActiveAt: idleAt } }
-      ).catch(() => {});
+        { $set: { lastActiveAt: idleAt } },
+        { new: true }
+      ).catch(() => null);
+      if (updated) {
+        emitSharingSessionEvent({
+          type: 'shared_session_upserted',
+          session: updated.toObject({ virtuals: true }),
+        });
+      }
     }
     res.status(204).end();
   } catch (err) {
