@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useState } from 'react';
-import { Activity, Laptop, Shield, ShieldAlert, X } from 'lucide-react';
+import { History, Laptop, Lock, Plus, Shield, X } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import { useTaskContext } from '@/context/TaskContext';
 import { useSharingData } from '@/hooks/useSharingData';
@@ -29,7 +29,6 @@ export default function SharingPage() {
     error,
     existingMatch,
     publicLink,
-    stats,
     recipients,
     temporaryLinks,
     refreshAfterMutation,
@@ -100,26 +99,13 @@ export default function SharingPage() {
   );
 
   const publicEnabled = Boolean(publicLink?.isEnabled && !publicLink?.revokedAt);
-  const activeRecipientsCount = recipients.filter(
-    (r) => r.effectiveStatus === 'active' || r.effectiveStatus === 'expiring_soon'
-  ).length;
-  const activeTempLinksCount = temporaryLinks.filter((l) => l.effectiveStatus === 'active').length;
-  const connectedSessionsCount =
-    (stats?.activeSessions ?? 0) + (stats?.activePublicSessions ?? 0);
 
   return (
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
       <main className="page-content share-workspace">
-        <SharingOverviewBar
-          loading={loading}
-          publicEnabled={publicEnabled}
-          activeTempLinksCount={activeTempLinksCount}
-          activeRecipientsCount={activeRecipientsCount}
-          connectedSessionsCount={connectedSessionsCount}
-          onOpenCreateShare={() => openCreateShare('private_recipient')}
-        />
+        <SharingOverviewBar />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {error && (
@@ -212,17 +198,21 @@ export default function SharingPage() {
                   <div className="skeleton" style={{ width: '100%', height: 72, borderRadius: 10 }} />
                   <div className="skeleton" style={{ width: '100%', height: 72, borderRadius: 10 }} />
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => openCreateShare('private_recipient')}
+                  className="btn share-create-cta"
+                >
+                  <Plus size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>Create Share</span>
+                </button>
               </div>
             </div>
           ) : (
             <section
               aria-label="Sharing workspace"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-lg)',
-                overflow: 'hidden',
-              }}
+              className="share-workspace-shell"
             >
               <div className="share-tabs-header">
                 <div
@@ -248,22 +238,22 @@ export default function SharingPage() {
                     {
                       id: 'access' as const,
                       label: 'Sharing & Access',
-                      icon: <Shield size={15} />,
+                      icon: <Shield size={15} strokeWidth={1.75} aria-hidden="true" />,
                     },
                     {
                       id: 'sessions' as const,
                       label: 'Active Sessions',
-                      icon: <Laptop size={15} />,
+                      icon: <Laptop size={15} strokeWidth={1.75} aria-hidden="true" />,
                     },
                     {
                       id: 'security' as const,
                       label: 'Security',
-                      icon: <ShieldAlert size={15} />,
+                      icon: <Lock size={15} strokeWidth={1.75} aria-hidden="true" />,
                     },
                     {
                       id: 'activity' as const,
                       label: 'Activity History',
-                      icon: <Activity size={15} />,
+                      icon: <History size={15} strokeWidth={1.75} aria-hidden="true" />,
                     },
                   ].map((tab) => {
                     const active = activeTab === tab.id;
@@ -286,6 +276,15 @@ export default function SharingPage() {
                     );
                   })}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => openCreateShare('private_recipient')}
+                  className="btn share-create-cta"
+                >
+                  <Plus size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>Create Share</span>
+                </button>
               </div>
 
               <div
@@ -294,8 +293,7 @@ export default function SharingPage() {
                 role="tabpanel"
                 aria-labelledby={`share-tab-${activeTab}`}
                 tabIndex={0}
-                className="share-tab-panel"
-                style={{ padding: 'clamp(14px, 2.5vw, 22px)' }}
+                className="share-tab-panel share-tab-panel-body"
               >
                 {activeTab === 'access' && (
                   <AccessManagementTab
