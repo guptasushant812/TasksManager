@@ -249,25 +249,21 @@ export default function SharingPage() {
                       id: 'access' as const,
                       label: 'Sharing & Access',
                       icon: <Shield size={15} />,
-                      count: activeRecipientsCount + activeTempLinksCount + (publicEnabled ? 1 : 0),
                     },
                     {
                       id: 'sessions' as const,
                       label: 'Active Sessions',
                       icon: <Laptop size={15} />,
-                      count: connectedSessionsCount,
                     },
                     {
                       id: 'security' as const,
                       label: 'Security',
                       icon: <ShieldAlert size={15} />,
-                      count: null,
                     },
                     {
                       id: 'activity' as const,
                       label: 'Activity History',
                       icon: <Activity size={15} />,
-                      count: null,
                     },
                   ].map((tab) => {
                     const active = activeTab === tab.id;
@@ -286,9 +282,6 @@ export default function SharingPage() {
                       >
                         {tab.icon}
                         <span>{tab.label}</span>
-                        {tab.count !== null && (
-                          <span className="share-tab-count">{tab.count}</span>
-                        )}
                       </button>
                     );
                   })}
