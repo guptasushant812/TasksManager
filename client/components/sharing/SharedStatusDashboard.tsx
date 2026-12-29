@@ -586,6 +586,8 @@ export default function SharedStatusDashboard({
             <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
               <Search style={{ position: 'absolute', left: 12, top: 11, width: 15, height: 15, color: 'var(--text-muted)' }} />
               <input
+                id="shared-board-search"
+                name="sharedBoardSearch"
                 type="search"
                 aria-label="Search tasks"
                 className="input public-search-input"
@@ -978,7 +980,7 @@ function SidebarButton({
         style={{
           marginLeft: 'auto',
           background: active ? 'var(--accent)' : 'var(--bg-elevated)',
-          color: active ? '#000000' : 'var(--text-secondary)',
+          color: active ? 'var(--btn-new-task-text)' : 'var(--text-secondary)',
           border: active ? 'none' : '1px solid var(--border)',
           padding: '1px 7px',
           borderRadius: 999,

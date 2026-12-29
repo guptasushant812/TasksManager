@@ -185,22 +185,22 @@ export default function RecipientPinGate({
               width: 44,
               height: 44,
               borderRadius: 12,
-              background: 'rgba(16, 185, 129, 0.14)',
-              border: '1px solid rgba(16, 185, 129, 0.35)',
-              color: 'var(--completed)',
+              background: 'var(--accent-subtle)',
+              border: '1px solid color-mix(in srgb, var(--accent) 32%, transparent)',
+              color: 'var(--accent)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
             }}
           >
-            <Lock size={20} />
+            <Lock size={20} strokeWidth={1.75} aria-hidden="true" />
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
               TasksManager Shared Access
             </h1>
-            <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+            <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
               Enter your authorized email and 4-digit Access PIN to view the shared board.
             </p>
           </div>
@@ -246,19 +246,15 @@ export default function RecipientPinGate({
           <div>
             <label
               htmlFor="recipient-gate-email"
-              style={{
-                display: 'block',
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: 'var(--text-secondary)',
-                marginBottom: 6,
-              }}
+              className="share-field-label"
             >
-              Authorized Email
+              Authorized email
             </label>
             <div style={{ position: 'relative' }}>
               <Mail
                 size={15}
+                strokeWidth={1.75}
+                aria-hidden="true"
                 style={{
                   position: 'absolute',
                   left: 12,
@@ -269,6 +265,7 @@ export default function RecipientPinGate({
               />
               <input
                 id="recipient-gate-email"
+                name="recipientEmail"
                 type="email"
                 autoComplete="email"
                 required
@@ -276,13 +273,10 @@ export default function RecipientPinGate({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={lockoutSeconds > 0 || submitting}
+                className="input"
                 style={{
                   width: '100%',
                   padding: '10px 12px 10px 36px',
-                  borderRadius: 9,
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-elevated)',
-                  color: 'var(--text-primary)',
                   fontSize: 14,
                 }}
               />
@@ -292,19 +286,15 @@ export default function RecipientPinGate({
           <div>
             <label
               htmlFor="recipient-gate-pin"
-              style={{
-                display: 'block',
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: 'var(--text-secondary)',
-                marginBottom: 6,
-              }}
+              className="share-field-label"
             >
-              4-Digit Access PIN
+              4-digit Access PIN
             </label>
             <div style={{ position: 'relative' }}>
               <KeyRound
                 size={15}
+                strokeWidth={1.75}
+                aria-hidden="true"
                 style={{
                   position: 'absolute',
                   left: 12,
@@ -315,6 +305,7 @@ export default function RecipientPinGate({
               />
               <input
                 id="recipient-gate-pin"
+                name="recipientPin"
                 type={showPin ? 'text' : 'password'}
                 inputMode="numeric"
                 pattern="\d{4}"
@@ -325,15 +316,12 @@ export default function RecipientPinGate({
                 value={pin}
                 onChange={(e) => handlePinChange(e.target.value)}
                 disabled={lockoutSeconds > 0 || submitting}
+                className="input"
                 style={{
                   width: '100%',
-                  padding: '10px 40px 10px 36px',
-                  borderRadius: 9,
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-elevated)',
-                  color: 'var(--text-primary)',
+                  padding: '10px 44px 10px 36px',
                   fontSize: 18,
-                  fontFamily: 'monospace',
+                  fontFamily: 'var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace',
                   letterSpacing: '0.35em',
                 }}
               />
@@ -343,32 +331,41 @@ export default function RecipientPinGate({
                 aria-label={showPin ? 'Hide Access PIN' : 'Show Access PIN'}
                 style={{
                   position: 'absolute',
-                  right: 10,
+                  right: 2,
                   top: '50%',
                   transform: 'translateY(-50%)',
+                  width: 40,
+                  height: 40,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   background: 'transparent',
                   border: 'none',
                   color: 'var(--text-muted)',
                   cursor: 'pointer',
-                  padding: 4,
+                  borderRadius: 8,
                 }}
               >
-                {showPin ? <EyeOff size={16} /> : <Eye size={16} />}
+                {showPin ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />}
               </button>
             </div>
           </div>
 
           <label
+            htmlFor="recipient-gate-remember"
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: 8,
+              minHeight: 36,
               fontSize: 13,
               color: 'var(--text-secondary)',
               cursor: 'pointer',
             }}
           >
             <input
+              id="recipient-gate-remember"
+              name="rememberMe"
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
@@ -380,16 +377,13 @@ export default function RecipientPinGate({
           <button
             type="submit"
             disabled={lockoutSeconds > 0 || submitting}
+            className="btn share-primary-btn"
             style={{
               marginTop: 4,
               width: '100%',
-              padding: '11px 16px',
-              borderRadius: 9,
-              border: 'none',
-              background: 'var(--completed)',
-              color: '#ffffff',
+              minHeight: 44,
+              justifyContent: 'center',
               fontSize: 14,
-              fontWeight: 700,
               cursor: lockoutSeconds > 0 || submitting ? 'not-allowed' : 'pointer',
               opacity: lockoutSeconds > 0 || submitting ? 0.65 : 1,
             }}

@@ -97,7 +97,7 @@ export default function SharedAccessNoticeCard({
         padding:
           'max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left))',
         background:
-          'radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.05), transparent 55%), var(--bg-base)',
+          'radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 55%), var(--bg-base)',
         color: 'var(--text-primary)',
       }}
     >
@@ -189,7 +189,7 @@ export default function SharedAccessNoticeCard({
               marginBottom: 18,
             }}
           >
-            <StateIcon size={25} />
+            <StateIcon size={25} strokeWidth={1.75} />
           </div>
 
           <h1
@@ -222,15 +222,8 @@ export default function SharedAccessNoticeCard({
             <button
               type="button"
               onClick={onAction}
-              className="btn btn-primary"
-              style={{
-                marginTop: 18,
-                background: 'var(--accent)',
-                color: '#000000',
-                fontWeight: 800,
-                fontSize: 13,
-                padding: '8px 18px',
-              }}
+              className="btn share-primary-btn"
+              style={{ marginTop: 18 }}
             >
               {actionLabel}
             </button>
