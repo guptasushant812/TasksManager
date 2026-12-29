@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   Globe,
@@ -79,6 +79,26 @@ function isSessionCurrentlyLive(lastRaw?: string | null, nowMs: number = Date.no
   const t = new Date(lastRaw).getTime();
   if (Number.isNaN(t)) return false;
   return nowMs - t <= 25_000;
+}
+
+function getTimestampMs(raw?: string | null): number {
+  if (!raw) return 0;
+  const t = new Date(raw).getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function sortSessionsByActivity(sessions: SharedSessionItem[], nowMs: number): SharedSessionItem[] {
+  return [...sessions].sort((a, b) => {
+    const aLive = isSessionCurrentlyLive(a.lastActiveAt, nowMs);
+    const bLive = isSessionCurrentlyLive(b.lastActiveAt, nowMs);
+    if (aLive !== bLive) return aLive ? -1 : 1;
+
+    const aLast = getTimestampMs(a.lastActiveAt) || getTimestampMs(a.firstLoginAt || a.createdAt);
+    const bLast = getTimestampMs(b.lastActiveAt) || getTimestampMs(b.firstLoginAt || b.createdAt);
+    if (bLast !== aLast) return bLast - aLast;
+
+    return getTimestampMs(b.firstLoginAt || b.createdAt) - getTimestampMs(a.firstLoginAt || a.createdAt);
+  });
 }
 
 function formatRelativeTime(raw?: string | null, nowMs: number = Date.now()): string | null {
@@ -206,18 +226,10 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
       const activeShared = (sharedRes.sessions || []).filter((s) => s.status === 'active');
       const nextPublic = activeShared
         .filter((s) => s.accessMethod === 'public_link')
-        .sort((a, b) => {
-          const ta = new Date(a.firstLoginAt || a.createdAt).getTime();
-          const tb = new Date(b.firstLoginAt || b.createdAt).getTime();
-          return ta - tb;
-        });
+        .sort((a, b) => getTimestampMs(b.lastActiveAt) - getTimestampMs(a.lastActiveAt));
       const nextRecipient = activeShared
         .filter((s) => s.accessMethod === 'private_recipient')
-        .sort((a, b) => {
-          const ta = new Date(a.firstLoginAt || a.createdAt).getTime();
-          const tb = new Date(b.firstLoginAt || b.createdAt).getTime();
-          return ta - tb;
-        });
+        .sort((a, b) => getTimestampMs(b.lastActiveAt) - getTimestampMs(a.lastActiveAt));
 
       const ownerJson = JSON.stringify(nextOwner);
       if (ownerJson !== lastSessionsRef.current.owner) {
@@ -355,6 +367,26 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
 
   const otherOwnerCount = ownerSessions.filter((s) => !s.isCurrent).length;
 
+  // Keep visitor numbers tied to when each session first opened while ordering by latest activity.
+  const publicVisitorNumberById = useMemo(() => {
+    const chronological = [...publicSessions].sort(
+      (a, b) =>
+        getTimestampMs(a.firstLoginAt || a.createdAt) -
+        getTimestampMs(b.firstLoginAt || b.createdAt)
+    );
+    return new Map(chronological.map((s, idx) => [s._id, idx + 1]));
+  }, [publicSessions]);
+
+  const sortedPublicSessions = useMemo(
+    () => sortSessionsByActivity(publicSessions, nowMs),
+    [publicSessions, nowMs]
+  );
+
+  const sortedRecipientSessions = useMemo(
+    () => sortSessionsByActivity(recipientSessions, nowMs),
+    [recipientSessions, nowMs]
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -387,7 +419,7 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
             </div>
             <div>
               <h3 id="owner-sessions-heading" className="share-subsection-title" style={{ fontSize: 14.5 }}>
-                Owner Login Sessions ({ownerSessions.length})
+                Sushant Gupta&apos;s Login Sessions ({ownerSessions.length})
               </h3>
               <p className="share-subsection-desc">
                 Your signed-in browsers. Logging out other sessions keeps this browser signed in.
@@ -498,16 +530,19 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
           </div>
         </div>
 
-        {publicSessions.length === 0 ? (
+        {sortedPublicSessions.length === 0 ? (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
             No public visitors right now.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {publicSessions.map((s, idx) => {
+            {sortedPublicSessions.map((s, idx) => {
               const ip = formatIp(s.ipAddress);
+              const visitorNumber = publicVisitorNumberById.get(s._id) ?? idx + 1;
               const visitorLabel =
-                publicSessions.length > 1 ? `Public Visitor ${idx + 1}` : 'Public Visitor';
+                sortedPublicSessions.length > 1
+                  ? `Visitor ${visitorNumber}`
+                  : 'Visitor';
               const isLive = isSessionCurrentlyLive(s.lastActiveAt, nowMs);
               return (
                 <div
@@ -599,13 +634,13 @@ export default function ActiveSessionsTab({ onRefreshAll, onError }: ActiveSessi
           </div>
         </div>
 
-        {recipientSessions.length === 0 ? (
+        {sortedRecipientSessions.length === 0 ? (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--text-muted)' }}>
             No invited people signed in right now.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {recipientSessions.map((s) => {
+            {sortedRecipientSessions.map((s) => {
               const ip = formatIp(s.ipAddress);
               const isLive = isSessionCurrentlyLive(s.lastActiveAt, nowMs);
               return (
