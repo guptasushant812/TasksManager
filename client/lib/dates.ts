@@ -68,18 +68,26 @@ export function toIsoDate(date: Date | string): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+const DAYS = [
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+];
+
+const SHORT_DAYS = [
+  'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat',
+];
+
 /**
  * Returns the day name for a Date.
  */
 export function getDayName(date: Date): string {
-  return date.toLocaleDateString('en-US', { weekday: 'long' });
+  return DAYS[date.getDay()];
 }
 
 /**
  * Returns short day name (Mon, Tue…).
  */
 export function getShortDayName(date: Date): string {
-  return date.toLocaleDateString('en-US', { weekday: 'short' });
+  return SHORT_DAYS[date.getDay()];
 }
 
 /**

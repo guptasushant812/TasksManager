@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { Priority, Task } from '@/types/task';
-import { formatDate } from '@/lib/dates';
+import { formatDate, getDayName } from '@/lib/dates';
 
 export interface SharedTasksPayload {
   all: Task[];
@@ -458,7 +458,7 @@ export default function SharedStatusDashboard({
               <span>{formatDate(new Date())}</span>
             </div>
             <p className="public-sidebar-overview-sub">
-              {new Date().toLocaleDateString('en-US', { weekday: 'long' })} · Status View
+              {getDayName(new Date())} · Status View
             </p>
           </div>
 
