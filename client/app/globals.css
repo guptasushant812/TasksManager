@@ -82,10 +82,10 @@
   --sidebar-width: 240px;
   --public-sidebar-width: 260px;
 
-  --font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: "Plus Jakarta Sans", sans-serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-jakarta), "Plus Jakarta Sans", sans-serif;
   --font-inter: var(--font-sans);
-  --font-serif: "source-serif-pro", "Source Serif 4", Georgia, Cambria, serif;
+  --font-serif: Georgia, Cambria, serif;
 
   --text-ui: 14px;
   --text-body: 16px;
@@ -150,8 +150,8 @@ html[data-theme="dark"] .card {
   --text-primary: #1c1917;
   --text-secondary: #57534e;
   --text-muted: #8c857b;
-  --font-sans: "Zen Kaku Gothic New", "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: "Zen Kaku Gothic New", "Plus Jakarta Sans", sans-serif;
+  --font-sans: var(--font-zen-kaku), "Zen Kaku Gothic New", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-zen-kaku), "Zen Kaku Gothic New", var(--font-jakarta), sans-serif;
   --font-inter: var(--font-sans);
 
   --accent: #dc3522;

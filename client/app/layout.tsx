@@ -1,10 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import {
   Plus_Jakarta_Sans,
-  Outfit,
   JetBrains_Mono,
-  Inter,
-  Source_Serif_4,
   Zen_Kaku_Gothic_New,
 } from 'next/font/google';
 import './globals.css';
@@ -16,37 +13,12 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   variable: '--font-jakarta',
 });
 
-const outfit = Outfit({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  preload: false,
-  variable: '--font-outfit',
-});
-
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['400', '700'],
   display: 'swap',
   preload: false,
   variable: '--font-jetbrains',
-});
-
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  preload: false,
-  variable: '--font-inter-loaded',
-});
-
-const sourceSerif4 = Source_Serif_4({
-  subsets: ['latin'],
-  weight: ['400', '600', '700'],
-  style: ['normal', 'italic'],
-  display: 'swap',
-  preload: false,
-  variable: '--font-source-serif',
 });
 
 const zenKakuGothicNew = Zen_Kaku_Gothic_New({
@@ -205,7 +177,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`dark ${plusJakartaSans.variable} ${outfit.variable} ${jetbrainsMono.variable} ${inter.variable} ${sourceSerif4.variable} ${zenKakuGothicNew.variable}`}
+      className={`dark ${plusJakartaSans.variable} ${jetbrainsMono.variable} ${zenKakuGothicNew.variable}`}
       suppressHydrationWarning
     >
       <head>
