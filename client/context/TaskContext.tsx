@@ -18,6 +18,7 @@ import {
   getSavedFiltersForSession,
   saveFiltersForSession,
   clearAllResumeAndDraftState,
+  clearTaskPanelIfRouteMismatch,
   pruneStaleResumeState,
 } from '@/lib/appResumeState';
 
@@ -177,6 +178,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    clearTaskPanelIfRouteMismatch(pathname);
     saveRouteForSession(pathname + window.location.search);
   }, [pathname, router]);
 

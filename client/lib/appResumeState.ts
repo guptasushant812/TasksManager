@@ -293,3 +293,19 @@ export function clearTaskPanel(scope: TaskPanelScope): void {
     removeKey(STORAGE_KEYS.TASK_PANEL);
   }
 }
+
+const ROUTE_TO_PANEL_SCOPE: Record<string, TaskPanelScope> = {
+  '/': 'dashboard',
+  '/tasks': 'tasks',
+  '/follow-ups': 'followup',
+};
+
+export function clearTaskPanelIfRouteMismatch(pathname: string | null): void {
+  if (!pathname) return;
+  const payload = readJson<SavedTaskPanelPayload>(STORAGE_KEYS.TASK_PANEL);
+  if (!payload) return;
+  const expectedScope = ROUTE_TO_PANEL_SCOPE[pathname];
+  if (!expectedScope || payload.scope !== expectedScope) {
+    removeKey(STORAGE_KEYS.TASK_PANEL);
+  }
+}
