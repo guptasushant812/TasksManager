@@ -19,6 +19,8 @@ import {
   createTemporaryLink,
   updateTemporaryLink,
   revokeTemporaryLink,
+  restoreTemporaryLink,
+  regenerateTemporaryLink,
   repairTemporaryLink,
   getTemporaryLinkHistory,
   hideTemporaryLink,
@@ -67,6 +69,8 @@ router.get('/temporary-links', listTemporaryLinks);
 router.post('/temporary-links', createTemporaryLink);
 router.patch('/temporary-links/:id', updateTemporaryLink);
 router.post('/temporary-links/:id/revoke', revokeTemporaryLink);
+router.post('/temporary-links/:id/restore', restoreTemporaryLink);
+router.post('/temporary-links/:id/regenerate', regenerateTemporaryLink);
 router.post('/temporary-links/:id/repair', repairTemporaryLink);
 router.get('/temporary-links/:id/history', getTemporaryLinkHistory);
 router.post('/temporary-links/:id/hide', hideTemporaryLink);
