@@ -7,6 +7,7 @@ import { applyServerPreferences, ServerAccountPreferences } from '@/lib/accountS
 import {
   getSessionStatus,
   recordRealActivity,
+  recordForegroundPresence,
   lockSession,
   unlockSession,
   subscribeToSessionEvents,
@@ -16,6 +17,8 @@ import {
   LockReason,
   readSharedSession,
   TIMEOUT_RESET_TO_LOGIN_MS,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+  PRESENCE_TIMEOUT_MS,
 } from '@/lib/sessionManager';
 
 const isPublicPath = (path?: string | null): boolean => {
@@ -45,6 +48,12 @@ function getLockCopy(reason: LockReason, timeoutMs: number): {
       return {
         title: 'Workspace Locked',
         subtitle: `Locked after ${formatTimeoutDuration(timeoutMs)} of inactivity. Enter passcode to continue.`,
+        isTimeout: true,
+      };
+    case 'presence_timeout':
+      return {
+        title: 'Workspace Locked',
+        subtitle: `Locked after ${formatTimeoutDuration(PRESENCE_TIMEOUT_MS)} away from TasksManager. Enter passcode to continue.`,
         isTimeout: true,
       };
     case 'manual':
@@ -99,6 +108,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const timeoutTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const presenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
   const resetToLoginTimerRef = useRef<NodeJS.Timeout | null>(null);
   const unlockOverlayTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -117,6 +127,10 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     if (timeoutTimerRef.current) {
       clearTimeout(timeoutTimerRef.current);
       timeoutTimerRef.current = null;
+    }
+    if (presenceTimerRef.current) {
+      clearTimeout(presenceTimerRef.current);
+      presenceTimerRef.current = null;
     }
     if (warningTimerRef.current) {
       clearTimeout(warningTimerRef.current);
@@ -150,8 +164,19 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   }, [clearTimers, saveCurrentReturnUrl]);
 
   const scheduleTimers = useCallback(
-    (remainingMs: number, timeoutMs: number) => {
+    (remainingMs: number, timeoutMs: number, presenceRemainingMs?: number) => {
       clearTimers();
+
+      if (typeof presenceRemainingMs === 'number' && Number.isFinite(presenceRemainingMs)) {
+        if (presenceRemainingMs <= 0) {
+          checkSyncStateRef.current();
+          return;
+        }
+        presenceTimerRef.current = setTimeout(() => {
+          checkSyncStateRef.current();
+        }, presenceRemainingMs);
+      }
+
       if (timeoutMs <= 0 || !Number.isFinite(remainingMs)) {
         setShowPreLockWarning(false);
         return;
@@ -211,7 +236,10 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
           }
         } else {
           saveCurrentReturnUrl();
-          if (nextReason === 'timeout' && typeof status.lockedAt === 'number') {
+          if (
+            (nextReason === 'timeout' || nextReason === 'presence_timeout') &&
+            typeof status.lockedAt === 'number'
+          ) {
             const resetDelay = Math.max(0, status.lockedAt + TIMEOUT_RESET_TO_LOGIN_MS - Date.now());
             resetToLoginTimerRef.current = setTimeout(() => {
               checkSyncStateRef.current();
@@ -221,8 +249,9 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         return;
       }
 
+      authStateRef.current = 'unlocked';
       setAuthState('unlocked');
-      scheduleTimers(status.remainingMs, status.timeoutMs);
+      scheduleTimers(status.remainingMs, status.timeoutMs, status.presenceRemainingMs);
     } catch {
       clearTimers();
       setShowPreLockWarning(false);
@@ -248,11 +277,22 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
     const status = getSessionStatus(false);
     if (!status.isLocked) {
-      scheduleTimers(status.remainingMs, status.timeoutMs);
+      scheduleTimers(status.remainingMs, status.timeoutMs, status.presenceRemainingMs);
     } else {
       checkSyncStateRef.current();
     }
   }, [scheduleTimers]);
+
+  const sendPresenceHeartbeat = useCallback(() => {
+    if (authStateRef.current !== 'unlocked') return;
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+
+    const shouldNotifyServer = recordForegroundPresence(Date.now());
+    if (shouldNotifyServer) {
+      apiFetch('/api/settings/session/presence', { method: 'POST', silent: true }).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     if (isPublic) {
@@ -294,29 +334,41 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       checkSyncState();
     }, TIMEOUT_CHECK_MS);
 
+    const presenceIntervalId = setInterval(() => {
+      sendPresenceHeartbeat();
+    }, PRESENCE_HEARTBEAT_INTERVAL_MS);
+
     const onVisibilityOrFocus = () => {
+      checkSyncState();
+      sendPresenceHeartbeat();
+    };
+
+    const onBlurOrHide = () => {
       checkSyncState();
     };
 
     window.addEventListener('visibilitychange', onVisibilityOrFocus);
-    window.addEventListener('pagehide', onVisibilityOrFocus);
+    window.addEventListener('pagehide', onBlurOrHide);
     window.addEventListener('pageshow', onVisibilityOrFocus);
     window.addEventListener('focus', onVisibilityOrFocus);
+    window.addEventListener('blur', onBlurOrHide);
 
     return () => {
       clearTimers();
       clearUnlockOverlayTimer();
       clearInterval(intervalId);
+      clearInterval(presenceIntervalId);
       activityEvents.forEach((ev) => {
         window.removeEventListener(ev, handleUserActivity);
       });
       unsubscribeEvents();
       window.removeEventListener('visibilitychange', onVisibilityOrFocus);
-      window.removeEventListener('pagehide', onVisibilityOrFocus);
+      window.removeEventListener('pagehide', onBlurOrHide);
       window.removeEventListener('pageshow', onVisibilityOrFocus);
       window.removeEventListener('focus', onVisibilityOrFocus);
+      window.removeEventListener('blur', onBlurOrHide);
     };
-  }, [isPublic, handleUserActivity, checkSyncState, clearTimers, clearUnlockOverlayTimer]);
+  }, [isPublic, handleUserActivity, checkSyncState, sendPresenceHeartbeat, clearTimers, clearUnlockOverlayTimer]);
 
   useEffect(() => {
     if (backoffUntil <= Date.now()) {
@@ -448,7 +500,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
     unlockSession(passwordUpdatedAt, sessionToken);
 
     const status = getSessionStatus(false);
-    scheduleTimers(status.remainingMs, status.timeoutMs);
+    scheduleTimers(status.remainingMs, status.timeoutMs, status.presenceRemainingMs);
 
     if (typeof window !== 'undefined') {
       const returnUrl = sessionStorage.getItem(STORAGE_KEYS.LOCKED_RETURN_URL);
