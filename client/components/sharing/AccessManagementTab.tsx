@@ -53,6 +53,8 @@ export default function AccessManagementTab({
   const [confirmAction, setConfirmAction] = useState<
     | { type: 'hide_recipient'; item: RecipientItem }
     | { type: 'hide_temp_link'; item: TemporaryShareLinkItem }
+    | { type: 'regenerate_temp_link'; item: TemporaryShareLinkItem }
+    | { type: 'restore_temp_link'; item: TemporaryShareLinkItem }
     | { type: 'reset_pin'; item: RecipientItem }
     | null
   >(null);
@@ -83,6 +85,20 @@ export default function AccessManagementTab({
         setConfirmAction(null);
         await onRefreshAll();
         showSuccessToast('Temporary link hidden from list');
+      } else if (confirmAction.type === 'regenerate_temp_link') {
+        await apiFetch(`/api/sharing/temporary-links/${confirmAction.item._id}/regenerate`, {
+          method: 'POST',
+        });
+        setConfirmAction(null);
+        await onRefreshAll();
+        showSuccessToast('Temporary link regenerated');
+      } else if (confirmAction.type === 'restore_temp_link') {
+        await apiFetch(`/api/sharing/temporary-links/${confirmAction.item._id}/restore`, {
+          method: 'POST',
+        });
+        setConfirmAction(null);
+        await onRefreshAll();
+        showSuccessToast('Temporary link unrevoked');
       } else if (confirmAction.type === 'reset_pin') {
         const res = await apiFetch<{
           pin: string;
@@ -200,6 +216,8 @@ export default function AccessManagementTab({
         onCreateTempLink={() => onOpenCreateShare('temporary_link')}
         onOpenDetails={onOpenTempLinkDetails}
         onRequestRevoke={onRequestRevokeTempLink}
+        onRequestRegenerate={(item) => setConfirmAction({ type: 'regenerate_temp_link', item })}
+        onRequestRestore={(item) => setConfirmAction({ type: 'restore_temp_link', item })}
         onRequestHide={(item) => setConfirmAction({ type: 'hide_temp_link', item })}
         onLinkRepaired={onRefreshAll}
       />
@@ -233,6 +251,10 @@ export default function AccessManagementTab({
             ? `Reset Access PIN for ${confirmAction.item.name}?`
             : confirmAction?.type === 'hide_recipient'
             ? `Hide ${confirmAction.item.name} from List?`
+            : confirmAction?.type === 'regenerate_temp_link'
+            ? 'Regenerate Temporary Link?'
+            : confirmAction?.type === 'restore_temp_link'
+            ? 'Unrevoke Temporary Link?'
             : 'Hide Temporary Link from List?'
         }
         description={
@@ -240,6 +262,10 @@ export default function AccessManagementTab({
             ? 'A new 4-digit Access PIN will be generated, the previous PIN will stop working immediately, and any active session for this person will be signed out.'
             : confirmAction?.type === 'hide_recipient'
             ? 'This removes the revoked/expired recipient from the active list while preserving all historical audit records. Re-adding the same email later creates a fresh authorization without restoring previous access automatically.'
+            : confirmAction?.type === 'regenerate_temp_link'
+            ? 'A new URL will be created for this temporary link, the old URL will stop working immediately, and any active visitor sessions using it will be signed out.'
+            : confirmAction?.type === 'restore_temp_link'
+            ? 'This restores the revoked temporary link using its exact same URL without generating a new link.'
             : 'This removes the expired/revoked link from the list while preserving its audit history in the database.'
         }
         confirmLabel={
@@ -247,6 +273,10 @@ export default function AccessManagementTab({
             ? 'Reset PIN'
             : confirmAction?.type === 'hide_recipient'
             ? 'Hide Person'
+            : confirmAction?.type === 'regenerate_temp_link'
+            ? 'Regenerate Link'
+            : confirmAction?.type === 'restore_temp_link'
+            ? 'Unrevoke Link'
             : 'Hide Link'
         }
         variant="amber"
