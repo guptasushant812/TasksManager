@@ -255,6 +255,11 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
   }, [scheduleTimers]);
 
   useEffect(() => {
+    if (isPublic) {
+      setAuthState('unlocked');
+      return;
+    }
+
     setIsTextSecuritySupported(
       typeof window !== 'undefined' &&
         ('WebkitTextSecurity' in document.documentElement.style ||
@@ -272,11 +277,6 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
           }
         }
       } catch {}
-    }
-
-    if (isPublic) {
-      setAuthState('unlocked');
-      return;
     }
 
     checkSyncState();
@@ -566,8 +566,59 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         data-testid="auth-loading-screen"
         aria-busy="true"
         aria-label="Loading workspace"
-        style={{ position: 'fixed', inset: 0, background: 'var(--bg-base)', zIndex: 99999 }}
-      />
+        style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'var(--bg-base)',
+          zIndex: 99999,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            width: '100%',
+            maxWidth: 400,
+            padding: '36px 32px',
+            borderRadius: '16px',
+            boxShadow: 'var(--shadow-taste-lg)',
+            border: '1px solid var(--border)',
+            background: 'var(--bg-surface)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: '12px',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--accent)',
+            }}
+          >
+            <Lock size={20} />
+          </div>
+          <p
+            style={{
+              color: 'var(--text-muted)',
+              fontSize: 13,
+              margin: 0,
+              fontWeight: 500,
+            }}
+          >
+            Verifying workspace session...
+          </p>
+        </div>
+      </div>
     );
   }
 
