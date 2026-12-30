@@ -7,6 +7,7 @@ import {
   updateMasterPassword,
   getPasswordStatus,
   lockSession,
+  recordSessionPresence,
 } from '../controllers/settingsController';
 
 const router = Router();
@@ -18,5 +19,6 @@ router.post('/regenerate-token', regenerateToken);
 router.post('/verify-password', verifyMasterPassword);
 router.post('/update-password', updateMasterPassword);
 router.post('/session/lock', lockSession);
+router.post('/session/presence', recordSessionPresence);
 
 export default router;
