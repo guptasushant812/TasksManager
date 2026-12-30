@@ -42,6 +42,11 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
   const isSharePage = pathname === '/sharing';
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    setProfileOpen(false);
+    setNotifOpen(false);
+  }, [pathname]);
   const { shouldRender: showNotifDropdown, isClosing: notifClosing } = useAnimatedPresence(notifOpen, 150);
   const { shouldRender: showProfileDropdown, isClosing: profileClosing } = useAnimatedPresence(profileOpen, 150);
   const [notifPreferences, setNotifPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
