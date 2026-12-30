@@ -1414,7 +1414,7 @@ export default function SettingsPage() {
                       </p>
                       {selectedTimeoutMs === 0 && (
                         <p style={{ color: 'var(--high)', fontSize: 12, marginTop: 6, marginBottom: 0, fontWeight: 550 }}>
-                          Auto-lock disabled. Workspace stays unlocked until you lock it or close/clear browser storage.
+                          Your workspace stays unlocked while TasksManager is active. It automatically locks after 5 minutes away from the website.
                         </p>
                       )}
                     </div>
