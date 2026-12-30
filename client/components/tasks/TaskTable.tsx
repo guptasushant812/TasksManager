@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from 'react';
+import dynamic from 'next/dynamic';
 import { Task, TaskFilters, Pagination } from '@/types/task';
 import { useTasks } from '@/hooks/useTasks';
 import { useTaskContext } from '@/context/TaskContext';
@@ -10,14 +11,15 @@ import SearchBar from './SearchBar';
 import FilterSortPanel from './FilterSortPanel';
 import ExportMenu from './ExportMenu';
 import { formatDate, getDayName, getWeeksInMonth, SHORT_MONTHS, toIsoDate } from '@/lib/dates';
-import EditTaskModal from './EditTaskModal';
+
+const EditTaskModal = dynamic(() => import('./EditTaskModal'), { ssr: false });
+const FollowUpPanel = dynamic(() => import('../follow-ups/FollowUpPanel'), { ssr: false });
+const FollowUpQuickAdd = dynamic(() => import('../follow-ups/FollowUpQuickAdd'), { ssr: false });
 import {
   getSavedTaskPanel,
   saveTaskPanel,
   clearTaskPanel,
 } from '@/lib/appResumeState';
-import FollowUpPanel from '../follow-ups/FollowUpPanel';
-import FollowUpQuickAdd from '../follow-ups/FollowUpQuickAdd';
 import Link from 'next/link';
 import { showSuccessToast, showInfoToast } from '@/lib/toast';
 import { Filter, CheckSquare, Trash2, ChevronLeft, ChevronRight, ArrowRight, X, AlertTriangle } from 'lucide-react';
@@ -751,25 +753,27 @@ export default function TaskTable({ filters, onFiltersChange, refreshKey, mode =
     onOpenTaskHandled?.();
   }, [openTaskId, filtersHydrated, hasLoaded, loading, filters.search, tasks, onOpenTaskHandled]);
 
+  const panelScope = isDashboard ? 'dashboard' : 'tasks';
+
   useEffect(() => {
-    const saved = getSavedTaskPanel('table');
+    const saved = getSavedTaskPanel(panelScope);
     if (saved) {
       if (saved.type === 'edit') setEditTask(saved.task);
       if (saved.type === 'followup') setFollowUpTask(saved.task);
     }
     panelHydratedRef.current = true;
-  }, []);
+  }, [panelScope]);
 
   useEffect(() => {
     if (!panelHydratedRef.current) return;
     if (editTask) {
-      saveTaskPanel('table', 'edit', editTask);
+      saveTaskPanel(panelScope, 'edit', editTask);
     } else if (followUpTask) {
-      saveTaskPanel('table', 'followup', followUpTask);
+      saveTaskPanel(panelScope, 'followup', followUpTask);
     } else {
-      clearTaskPanel('table');
+      clearTaskPanel(panelScope);
     }
-  }, [editTask, followUpTask]);
+  }, [panelScope, editTask, followUpTask]);
 
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);

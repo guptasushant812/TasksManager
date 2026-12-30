@@ -1,8 +1,10 @@
 'use client';
 import { useState, useRef, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { TaskFilters } from '@/types/task';
-import NewTaskModal from '@/components/tasks/NewTaskModal';
-import NotificationCenter from '@/components/layout/NotificationCenter';
+
+const NewTaskModal = dynamic(() => import('@/components/tasks/NewTaskModal'), { ssr: false });
+const NotificationCenter = dynamic(() => import('@/components/layout/NotificationCenter'), { ssr: false });
 import {
   buildNotificationFeed,
   DEFAULT_NOTIFICATION_PREFERENCES,
