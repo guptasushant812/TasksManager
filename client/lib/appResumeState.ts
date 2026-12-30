@@ -11,6 +11,7 @@ const STORAGE_KEYS = {
   MODAL: 'tasksmanager_resume_modal_v1',
   FILTERS: 'tasksmanager_resume_filters_v1',
   SETTINGS_TAB: 'tasksmanager_resume_settings_tab_v1',
+  SHARING_TAB: 'tasksmanager_resume_sharing_tab_v1',
   TASK_PANEL: 'tasksmanager_resume_task_panel_v1',
 } as const;
 
@@ -22,6 +23,7 @@ const ALL_RESUME_AND_DRAFT_KEYS = [
   STORAGE_KEYS.MODAL,
   STORAGE_KEYS.FILTERS,
   STORAGE_KEYS.SETTINGS_TAB,
+  STORAGE_KEYS.SHARING_TAB,
   STORAGE_KEYS.TASK_PANEL,
   AI_PENDING_DRAFT_KEY,
   MANUAL_DRAFT_LOCAL_KEY,
@@ -211,6 +213,26 @@ export function saveSettingsTab(tab: string): void {
   const loginAt = getActiveLoginAt();
   if (!loginAt || !tab) return;
   writeJson(STORAGE_KEYS.SETTINGS_TAB, {
+    tab,
+    loginAt,
+    updatedAt: Date.now(),
+  } satisfies SavedSettingsTabPayload);
+}
+
+export function getSavedSharingTab(): string | null {
+  const payload = readJson<SavedSettingsTabPayload>(STORAGE_KEYS.SHARING_TAB);
+  if (!payload) return null;
+  if (!isMatchingSession(payload) || !payload.tab) {
+    removeKey(STORAGE_KEYS.SHARING_TAB);
+    return null;
+  }
+  return payload.tab;
+}
+
+export function saveSharingTab(tab: string): void {
+  const loginAt = getActiveLoginAt();
+  if (!loginAt || !tab) return;
+  writeJson(STORAGE_KEYS.SHARING_TAB, {
     tab,
     loginAt,
     updatedAt: Date.now(),

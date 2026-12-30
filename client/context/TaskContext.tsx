@@ -5,7 +5,7 @@ import { TaskFilters, WorkStatus, Summary } from '@/types/task';
 import { useSummary } from '@/hooks/useSummary';
 import { getYearRange } from '@/lib/dates';
 import { warmUpBackend, ApiErrorKind } from '@/lib/api';
-import { subscribeToSessionEvents, isSessionActive } from '@/lib/sessionManager';
+import { subscribeToSessionEvents, isSessionActive, getSessionStatus } from '@/lib/sessionManager';
 import {
   NewTaskModalMode,
   isPublicAppPath,
@@ -202,7 +202,10 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return subscribeToSessionEvents((type) => {
       if (type === 'lock') {
-        clearAllResumeAndDraftState();
+        const status = getSessionStatus(false);
+        if (status.reason === 'first_visit' || status.reason === 'password_changed') {
+          clearAllResumeAndDraftState();
+        }
         return;
       }
       if (type === 'unlock') {

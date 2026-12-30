@@ -1,11 +1,12 @@
 'use client';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { History, Laptop, Lock, Plus, Shield, X } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import { useTaskContext } from '@/context/TaskContext';
 import { useSharingData } from '@/hooks/useSharingData';
 import { apiFetch } from '@/lib/api';
 import { showSuccessToast } from '@/lib/toast';
+import { getSavedSharingTab, saveSharingTab } from '@/lib/appResumeState';
 import {
   RecipientItem,
   ShareCreationMethod,
@@ -37,7 +38,19 @@ export default function SharingPage() {
     reportError,
   } = useSharingData();
 
-  const [activeTab, setActiveTab] = useState<SharingWorkspaceTab>('access');
+  const [activeTab, setActiveTabState] = useState<SharingWorkspaceTab>('access');
+
+  useEffect(() => {
+    const saved = getSavedSharingTab();
+    if (saved === 'access' || saved === 'sessions' || saved === 'security' || saved === 'activity') {
+      setActiveTabState(saved);
+    }
+  }, []);
+
+  const setActiveTab = useCallback((tab: SharingWorkspaceTab) => {
+    setActiveTabState(tab);
+    saveSharingTab(tab);
+  }, []);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createInitialMethod, setCreateInitialMethod] =
     useState<ShareCreationMethod>('private_recipient');
