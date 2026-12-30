@@ -7,7 +7,9 @@ import {
   invalidateSessionCache,
   isSessionInvalidated,
   parseCookies,
+  PRESENCE_TIMEOUT_MS,
   setActiveSessionCache,
+  touchSessionPresenceCache,
 } from '../middleware/sessionValidator';
 import {
   checkRateLimit,
@@ -310,6 +312,7 @@ export async function persistAuthSessionWithRetry(
     location?: string | null;
     loginAt: Date;
     lastActiveAt: Date;
+    lastPresenceAt: Date;
     timeoutMsSnapshot: number;
     expiresAt: Date | null;
     status: 'active';
@@ -478,11 +481,13 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
     setActiveSessionCache(sessionToken, {
       status: 'active',
       lastActiveAt: now.getTime(),
+      lastPresenceAt: now.getTime(),
       timeoutMsSnapshot: parsedTimeout,
       expiresAt: expiresAt ? expiresAt.getTime() : null,
       loginAt: now.getTime(),
       cachedAt: now.getTime(),
       lastDbActiveUpdate: now.getTime(),
+      lastDbPresenceUpdate: now.getTime(),
     });
 
     persistAuthSessionWithRetry(
@@ -496,6 +501,7 @@ export async function verifyMasterPassword(req: Request, res: Response, next: Ne
         location: clientInfo.location,
         loginAt: now,
         lastActiveAt: now,
+        lastPresenceAt: now,
         timeoutMsSnapshot: parsedTimeout,
         expiresAt,
         status: 'active',
@@ -555,20 +561,24 @@ function resolveLockMeta(rawReason: unknown): {
   status: 'expired' | 'revoked' | 'logged_out';
   logoutReason: string;
   isTimeout: boolean;
+  isPresenceTimeout: boolean;
 } {
+  if (rawReason === 'presence_timeout' || rawReason === 'Presence Timeout') {
+    return { status: 'expired', logoutReason: 'Presence Timeout', isTimeout: true, isPresenceTimeout: true };
+  }
   if (rawReason === 'timeout' || rawReason === 'Session Timeout') {
-    return { status: 'expired', logoutReason: 'Session Timeout', isTimeout: true };
+    return { status: 'expired', logoutReason: 'Session Timeout', isTimeout: true, isPresenceTimeout: false };
   }
   if (rawReason === 'password_changed' || rawReason === 'Password Changed') {
-    return { status: 'revoked', logoutReason: 'Password Changed', isTimeout: false };
+    return { status: 'revoked', logoutReason: 'Password Changed', isTimeout: false, isPresenceTimeout: false };
   }
-  return { status: 'logged_out', logoutReason: 'Manual Logout', isTimeout: false };
+  return { status: 'logged_out', logoutReason: 'Manual Logout', isTimeout: false, isPresenceTimeout: false };
 }
 
 export async function lockSession(req: Request, res: Response, next: NextFunction) {
   try {
     const sessionToken = extractRequestToken(req);
-    const { status, logoutReason, isTimeout } = resolveLockMeta(req.body?.reason);
+    const { status, logoutReason, isTimeout, isPresenceTimeout } = resolveLockMeta(req.body?.reason);
     let finalLogoutAt: Date | null = null;
 
     if (sessionToken) {
@@ -577,7 +587,13 @@ export async function lockSession(req: Request, res: Response, next: NextFunctio
       if (session) {
         let candidateMs = resolveAuditLogoutTime(req.body?.logoutAt, session.loginAt).getTime();
 
-        if (isTimeout && typeof session.timeoutMsSnapshot === 'number' && session.timeoutMsSnapshot > 0) {
+        if (isPresenceTimeout) {
+          const lastPresenceMs = session.lastPresenceAt
+            ? session.lastPresenceAt.getTime()
+            : (session.lastActiveAt ? session.lastActiveAt.getTime() : session.loginAt.getTime());
+          const serverPresenceTimeoutAt = lastPresenceMs + PRESENCE_TIMEOUT_MS;
+          candidateMs = Math.min(Date.now(), Math.max(session.loginAt.getTime(), serverPresenceTimeoutAt));
+        } else if (isTimeout && typeof session.timeoutMsSnapshot === 'number' && session.timeoutMsSnapshot > 0) {
           const lastActiveMs = session.lastActiveAt
             ? session.lastActiveAt.getTime()
             : session.loginAt.getTime();
@@ -611,6 +627,41 @@ export async function lockSession(req: Request, res: Response, next: NextFunctio
       message: 'Session locked',
       logoutAt: finalLogoutAt ? finalLogoutAt.toISOString() : null,
       reason: logoutReason,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recordSessionPresence(req: Request, res: Response, next: NextFunction) {
+  try {
+    const sessionToken = (req as any).sessionToken as string | undefined;
+    if (!sessionToken) {
+      res.status(401).json({
+        error: 'UNAUTHORIZED',
+        message: 'Authentication required.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const cached = touchSessionPresenceCache(sessionToken, now);
+    const lastDbUpdate = cached?.lastDbPresenceUpdate || 0;
+
+    if (!cached || now - lastDbUpdate >= 14000) {
+      if (cached) {
+        cached.lastDbPresenceUpdate = now;
+      }
+      await AuthSession.updateOne(
+        { sessionToken, status: 'active' },
+        { $set: { lastPresenceAt: new Date(now) } }
+      ).catch(() => {});
+    }
+
+    res.json({
+      success: true,
+      lastPresenceAt: now,
+      presenceTimeoutMs: PRESENCE_TIMEOUT_MS,
     });
   } catch (err) {
     next(err);
