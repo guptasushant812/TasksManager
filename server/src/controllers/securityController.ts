@@ -8,7 +8,7 @@ import AccessRestriction, {
 import SecurityIncident from '../models/SecurityIncident';
 import Settings from '../models/Settings';
 import { invalidateSessionCache, parseCookies } from '../middleware/sessionValidator';
-import { maskIpAddress, recordShareAudit } from '../services/shareAccessService';
+import { formatFullIpAddress, recordShareAudit } from '../services/shareAccessService';
 import {
   blockAccessIdentity,
   unblockAccessIdentity,
@@ -51,7 +51,7 @@ export async function listOwnerSessions(req: Request, res: Response, next: NextF
       os: s.os || 'Unknown OS',
       device: s.device || 'Desktop',
       location: s.location || null,
-      ipAddress: maskIpAddress(s.ipAddress),
+      ipAddress: formatFullIpAddress(s.ipAddress),
       loginAt: s.loginAt,
       loginAtIST: s.loginAtIST,
       lastActiveAt: s.lastActiveAt,
