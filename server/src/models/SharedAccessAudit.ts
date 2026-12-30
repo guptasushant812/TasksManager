@@ -13,6 +13,7 @@ export type SharedAuditEventType =
   | 'public_link_rejected'
   | 'temporary_link_created'
   | 'temporary_link_regenerated'
+  | 'temporary_link_restored'
   | 'temporary_link_updated'
   | 'temporary_link_revoked'
   | 'temporary_link_expired'
@@ -100,6 +101,7 @@ const AUDIT_EVENT_VALUES: SharedAuditEventType[] = [
   'public_link_rejected',
   'temporary_link_created',
   'temporary_link_regenerated',
+  'temporary_link_restored',
   'temporary_link_updated',
   'temporary_link_revoked',
   'temporary_link_expired',
