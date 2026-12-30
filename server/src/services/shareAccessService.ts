@@ -92,6 +92,12 @@ export function getConfiguredAppOrigin(req?: Request): string {
   return 'http://localhost:3000';
 }
 
+export function formatFullIpAddress(ip?: string | null): string {
+  if (!ip || typeof ip !== 'string') return 'unknown';
+  const clean = ip.startsWith('::ffff:') ? ip.slice(7) : ip.trim();
+  return clean || 'unknown';
+}
+
 export function maskIpAddress(ip?: string | null): string {
   if (!ip || typeof ip !== 'string') return 'unknown';
   const clean = ip.startsWith('::ffff:') ? ip.slice(7) : ip.trim();
@@ -375,7 +381,7 @@ export function buildAuditDoc(params: RecordShareAuditParams): {
     recipientEmail: params.recipientEmail ?? null,
     recipientName: params.recipientName ?? null,
     sessionId: params.sessionId ?? null,
-    ipAddress: maskIpAddress(clientInfo.ipAddress),
+    ipAddress: formatFullIpAddress(clientInfo.ipAddress),
     browser: clientInfo.browser,
     os: clientInfo.os,
     device: clientInfo.device,
