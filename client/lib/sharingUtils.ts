@@ -165,6 +165,7 @@ const AUDIT_EVENT_LABELS: Record<string, string> = {
   public_link_visited: 'Public sharing link opened',
   public_link_rejected: 'Public link access denied',
   temporary_link_created: 'Temporary link created',
+  temporary_link_regenerated: 'Broken link regenerated',
   temporary_link_updated: 'Temporary link expiration updated',
   temporary_link_revoked: 'Temporary link revoked',
   temporary_link_expired: 'Temporary link expired',
