@@ -108,107 +108,69 @@ export default function NotificationsPage() {
     <div className="page-layout">
       <Header filters={filters} onTaskCreated={handleTaskCreated} />
 
-      <main className="page-content" style={{ maxWidth: 960 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: 14,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Bell style={{ width: 20, height: 20, color: 'var(--accent)' }} />
-                <h1 style={{ fontSize: 22, fontWeight: 750, margin: 0, color: 'var(--text-primary)' }}>
-                  Notifications
-                </h1>
-                {unreadCount > 0 && (
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                      padding: '2px 9px',
-                      borderRadius: 999,
-                      background: 'rgba(239, 68, 68, 0.14)',
-                      color: 'var(--high)',
-                    }}
-                  >
-                    {unreadCount} unread
+      <main className="page-content notif-page-container">
+        <div className="notif-page-shell">
+          <div className="notif-page-header">
+            <div className="notif-page-title-block">
+              <div className="notif-page-title-row">
+                <Bell className="notif-page-title-icon" aria-hidden="true" />
+                <h1 className="notif-page-title">Notifications</h1>
+                {unreadCount > 0 ? (
+                  <span className="header-notif-status-badge is-alert">
+                    {unreadCount} Unread
                   </span>
+                ) : totalCount > 0 ? (
+                  <span className="header-notif-status-badge is-active">
+                    {totalCount} Active
+                  </span>
+                ) : (
+                  <span className="header-notif-status-badge is-clear">All clear</span>
                 )}
               </div>
-              <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '4px 0 0' }}>
+              <p className="notif-page-subtitle">
                 Track overdue follow-ups and escalated tasks. Dismissing a notification does not delete the underlying task.
               </p>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="notif-page-toolbar">
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="notif-page-tool-btn"
                 onClick={() => void fetchNotifications(false)}
                 disabled={loading}
-                style={{ fontSize: 12.5, padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-                Refresh
+                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+                <span>Refresh</span>
               </button>
 
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="notif-page-tool-btn"
                 onClick={handleMarkAllRead}
                 disabled={busyAction || unreadCount === 0}
-                style={{ fontSize: 12.5, padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <CheckCheck size={14} />
-                Mark all read
+                <CheckCheck size={14} aria-hidden="true" />
+                <span>Mark all read</span>
               </button>
 
               <button
                 type="button"
-                className="btn btn-ghost"
+                className={`notif-page-tool-btn ${totalCount > 0 ? 'is-danger' : ''}`}
                 onClick={() => setConfirmClearOpen(true)}
                 disabled={busyAction || totalCount === 0}
-                style={{
-                  fontSize: 12.5,
-                  padding: '7px 12px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  color: totalCount > 0 ? 'var(--high)' : undefined,
-                }}
               >
-                <Trash2 size={13} />
-                Clear all
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Clear all</span>
               </button>
 
-              <Link
-                href="/settings?tab=notifications"
-                className="btn btn-ghost"
-                style={{ fontSize: 12.5, padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
-              >
-                <Sliders size={13} />
-                Preferences
+              <Link href="/settings?tab=notifications" className="notif-page-tool-btn">
+                <Sliders size={14} aria-hidden="true" />
+                <span>Preferences</span>
               </Link>
             </div>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Notification filters"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: 'wrap',
-              borderBottom: '1px solid var(--border-subtle)',
-              paddingBottom: 12,
-            }}
-          >
+          <div role="tablist" aria-label="Notification filters" className="notif-page-tabs">
             {FILTER_TABS.map((tab) => {
               const active = activeFilter === tab.id;
               return (
@@ -221,17 +183,7 @@ export default function NotificationsPage() {
                     setActiveFilter(tab.id);
                     setPage(1);
                   }}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: 12.5,
-                    fontWeight: active ? 700 : 500,
-                    background: active ? 'var(--accent)' : 'var(--bg-surface)',
-                    color: active ? '#fff' : 'var(--text-secondary)',
-                    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
-                    cursor: 'pointer',
-                    transition: 'background-color 0.18s var(--ease-out), color 0.18s var(--ease-out), border-color 0.18s var(--ease-out)',
-                  }}
+                  className={`notif-page-tab ${active ? 'is-active' : ''}`}
                 >
                   {tab.label}
                 </button>
@@ -239,38 +191,36 @@ export default function NotificationsPage() {
             })}
           </div>
 
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="notif-page-list-card">
             {loading && !data ? (
-              <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-                <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-                Loading notifications...
+              <div className="notif-page-state" role="status" aria-live="polite">
+                <RefreshCw size={20} className="animate-spin" aria-hidden="true" />
+                <span>Loading notifications...</span>
               </div>
             ) : error && !data ? (
-              <div style={{ padding: 36, textAlign: 'center' }} role="alert">
-                <AlertTriangle size={22} style={{ color: 'var(--high)', margin: '0 auto 8px' }} />
-                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Could not load notifications
-                </div>
-                <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '4px 0 14px' }}>{error}</p>
+              <div className="notif-page-state is-error" role="alert">
+                <AlertTriangle size={22} className="notif-page-state-icon is-error" aria-hidden="true" />
+                <div className="notif-page-state-title">Could not load notifications</div>
+                <p className="notif-page-state-desc">{error}</p>
                 <button type="button" className="btn btn-primary" onClick={() => void fetchNotifications(false)}>
                   Retry
                 </button>
               </div>
             ) : items.length === 0 ? (
-              <div style={{ padding: 44, textAlign: 'center' }}>
-                <CheckCircle2 size={28} style={{ color: 'var(--completed)', margin: '0 auto 10px' }} />
-                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+              <div className="notif-page-state">
+                <CheckCircle2 size={28} className="notif-page-state-icon is-clear" aria-hidden="true" />
+                <div className="notif-page-state-title">
                   {activeFilter === 'unread' ? 'No unread notifications' : 'No notifications to show'}
                 </div>
-                <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                <p className="notif-page-state-desc">
                   {activeFilter === 'all'
                     ? 'All active tasks and follow-ups are currently on track.'
                     : 'Try switching to another filter tab.'}
                 </p>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                {items.map((item, idx) => {
+              <div className="notif-page-list">
+                {items.map((item) => {
                   const nextFuLabel = formatCompactISTDate(item.nextFollowUpDate);
                   const dueLabel = formatCompactISTDate(item.dueDate);
                   const dateLabel = nextFuLabel ? `Next FU ${nextFuLabel}` : dueLabel ? `Due ${dueLabel}` : null;
@@ -279,74 +229,36 @@ export default function NotificationsPage() {
                   return (
                     <div
                       key={item._id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 14,
-                        padding: '14px 18px',
-                        borderTop: idx === 0 ? 'none' : '1px solid var(--border-subtle)',
-                        background: item.isRead ? 'transparent' : 'rgba(99, 102, 241, 0.05)',
-                        flexWrap: 'wrap',
-                        transition: 'background-color 0.18s var(--ease-out)',
-                      }}
+                      className={`notif-page-row ${item.isRead ? 'is-read' : 'is-unread'}`}
                     >
                       <Link
                         href={taskHref}
                         onClick={() => {
                           if (!item.isRead) void markAsRead(item._id);
                         }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 12,
-                          flex: '1 1 280px',
-                          minWidth: 0,
-                          textDecoration: 'none',
-                          cursor: 'pointer',
-                          transition: 'opacity 0.16s var(--ease-out)',
-                        }}
+                        className="notif-page-row-link"
                       >
                         <span
                           aria-hidden="true"
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: '50%',
-                            marginTop: 6,
-                            flexShrink: 0,
-                            background: item.isRead ? 'transparent' : 'var(--accent)',
-                            border: item.isRead ? '1px solid var(--border)' : 'none',
-                          }}
+                          className={`header-notif-unread-dot ${item.isRead ? 'is-read' : 'is-unread'}`}
                         />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)' }}>
-                              {item.taskId}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: 13.5,
-                                fontWeight: item.isRead ? 500 : 700,
-                                color: 'var(--text-primary)',
-                                overflowWrap: 'anywhere',
-                              }}
-                            >
-                              {item.title}
-                            </span>
+                        <div className="notif-page-row-main">
+                          <div className="notif-page-row-top">
+                            <span className="header-notif-task-id">{item.taskId}</span>
+                            <span className="notif-page-row-title">{item.title}</span>
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                          <div className="notif-page-row-meta">
                             {item.reasons.includes('overdue') && (
                               <span className="header-notif-reason-pill is-overdue">
-                                <Clock size={10} style={{ marginRight: 3, display: 'inline' }} />
-                                Overdue
+                                <Clock size={10} aria-hidden="true" />
+                                <span>Overdue</span>
                               </span>
                             )}
                             {item.reasons.includes('escalated') && (
                               <span className="header-notif-reason-pill is-escalated">
-                                <AlertTriangle size={10} style={{ marginRight: 3, display: 'inline' }} />
-                                Escalated · {item.followUpCount} FUs
+                                <AlertTriangle size={10} aria-hidden="true" />
+                                <span>Escalated · {item.followUpCount} FUs</span>
                               </span>
                             )}
                             {item.priority && (
@@ -355,48 +267,46 @@ export default function NotificationsPage() {
                               </span>
                             )}
                             {dateLabel && (
-                              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{dateLabel}</span>
+                              <span className="header-notif-date-label">{dateLabel}</span>
                             )}
                           </div>
                         </div>
                       </Link>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        {!item.isRead && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            onClick={() => void markAsRead(item._id)}
-                            title="Mark as read"
-                            aria-label={`Mark ${item.taskId} as read`}
-                            style={{ fontSize: 12, padding: '6px 10px' }}
-                          >
-                            <Check size={13} />
-                            Read
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => void handleDismissOne(item._id, item.signature)}
-                          title="Dismiss notification"
-                          aria-label={`Dismiss ${item.taskId} notification`}
-                          style={{ fontSize: 12, padding: '6px 10px', color: 'var(--text-muted)' }}
-                        >
-                          <X size={13} />
-                          Dismiss
-                        </button>
+                      <div className="notif-page-row-actions">
                         <Link
                           href={taskHref}
                           onClick={() => {
                             if (!item.isRead) void markAsRead(item._id);
                           }}
-                          className="btn btn-ghost"
-                          aria-label={`Open ${item.taskId}`}
-                          style={{ fontSize: 12, padding: '6px 10px', textDecoration: 'none' }}
+                          className="notif-page-open-btn"
+                          aria-label={`Open task ${item.taskId}`}
                         >
-                          <ArrowRight size={13} />
+                          <span>Open Task</span>
+                          <ArrowRight size={13} aria-hidden="true" />
                         </Link>
+                        {!item.isRead && (
+                          <button
+                            type="button"
+                            className="notif-page-action-btn"
+                            onClick={() => void markAsRead(item._id)}
+                            title="Mark as read"
+                            aria-label={`Mark ${item.taskId} as read`}
+                          >
+                            <Check size={13} aria-hidden="true" />
+                            <span>Mark Read</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="notif-page-action-btn is-dismiss"
+                          onClick={() => void handleDismissOne(item._id, item.signature)}
+                          title="Dismiss notification"
+                          aria-label={`Dismiss ${item.taskId} notification`}
+                        >
+                          <X size={13} aria-hidden="true" />
+                          <span>Dismiss</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -406,28 +316,28 @@ export default function NotificationsPage() {
           </div>
 
           {pagination.pages > 1 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            <div className="notif-page-pagination">
+              <span className="notif-page-pagination-info">
                 Page {pagination.page} of {pagination.pages} ({pagination.total} items)
               </span>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="notif-page-pagination-btns">
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="notif-page-tool-btn"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  style={{ fontSize: 12.5, padding: '6px 12px' }}
                 >
-                  <ChevronLeft size={14} /> Previous
+                  <ChevronLeft size={14} aria-hidden="true" />
+                  <span>Previous</span>
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="notif-page-tool-btn"
                   disabled={page >= pagination.pages}
                   onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))}
-                  style={{ fontSize: 12.5, padding: '6px 12px' }}
                 >
-                  Next <ChevronRight size={14} />
+                  <span>Next</span>
+                  <ChevronRight size={14} aria-hidden="true" />
                 </button>
               </div>
             </div>
