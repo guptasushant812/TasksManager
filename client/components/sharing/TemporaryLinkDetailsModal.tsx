@@ -8,6 +8,8 @@ import {
   Copy,
   EyeOff,
   Link2,
+  RefreshCw,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
@@ -60,7 +62,9 @@ export default function TemporaryLinkDetailsModal({
   const [durationValue, setDurationValue] = useState(7);
   const [durationUnit, setDurationUnit] = useState<DurationUnit>('days');
   const [customDateTime, setCustomDateTime] = useState(getDefaultCustomISTInput);
-  const [confirmAction, setConfirmAction] = useState<'revoke' | 'hide' | 'clear_history' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    'revoke' | 'restore' | 'regenerate' | 'hide' | 'clear_history' | null
+  >(null);
   useDialogFocus(open && Boolean(link), dialogRef, !confirmAction);
 
   const loadHistory = useCallback(async () => {
@@ -163,6 +167,20 @@ export default function TemporaryLinkDetailsModal({
         });
         await loadHistory();
         await onUpdated();
+      } else if (confirmAction === 'restore') {
+        await apiFetch(`/api/sharing/temporary-links/${displayLink._id}/restore`, {
+          method: 'POST',
+        });
+        await loadHistory();
+        await onUpdated();
+        onFeedback('success', 'Temporary link unrevoked');
+      } else if (confirmAction === 'regenerate') {
+        await apiFetch(`/api/sharing/temporary-links/${displayLink._id}/regenerate`, {
+          method: 'POST',
+        });
+        await loadHistory();
+        await onUpdated();
+        onFeedback('success', 'Temporary link regenerated');
       } else if (confirmAction === 'hide') {
         await apiFetch(`/api/sharing/temporary-links/${displayLink._id}/hide`, {
           method: 'POST',
@@ -383,11 +401,37 @@ export default function TemporaryLinkDetailsModal({
                 <button
                   type="button"
                   disabled={busyAction !== null}
+                  onClick={() => setConfirmAction('regenerate')}
+                  className="btn btn-ghost"
+                  style={{ fontSize: 12, gap: 5 }}
+                >
+                  <RefreshCw size={13} />
+                  Regenerate Link
+                </button>
+              )}
+
+              {isActive && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
                   onClick={() => setConfirmAction('revoke')}
                   className="btn btn-ghost"
                   style={{ fontSize: 12, color: 'var(--high)', borderColor: 'rgba(239, 68, 68, 0.35)' }}
                 >
                   Revoke Link
+                </button>
+              )}
+
+              {displayLink.effectiveStatus === 'revoked' && !displayLink.isExpired && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => setConfirmAction('restore')}
+                  className="btn btn-ghost"
+                  style={{ fontSize: 12, gap: 5 }}
+                >
+                  <RotateCcw size={13} />
+                  Unrevoke Link
                 </button>
               )}
 
@@ -470,6 +514,10 @@ export default function TemporaryLinkDetailsModal({
         title={
           confirmAction === 'revoke'
             ? 'Revoke Temporary Link?'
+            : confirmAction === 'restore'
+            ? 'Unrevoke Temporary Link?'
+            : confirmAction === 'regenerate'
+            ? 'Regenerate Temporary Link?'
             : confirmAction === 'hide'
             ? 'Hide Temporary Link from View?'
             : 'Clear Link Activity History?'
@@ -477,6 +525,10 @@ export default function TemporaryLinkDetailsModal({
         description={
           confirmAction === 'revoke'
             ? 'This temporary link will stop working immediately and all active visitor sessions using it will be signed out.'
+            : confirmAction === 'restore'
+            ? 'This restores the revoked temporary link using its exact same URL without generating a new link.'
+            : confirmAction === 'regenerate'
+            ? 'A new URL will be created for this temporary link, the old URL will stop working immediately, and all active visitor sessions using it will be signed out.'
             : confirmAction === 'hide'
             ? 'This removes the link from the active list while preserving its audit history in the database.'
             : 'Older activity events for this link will be hidden from view and active visitor sessions on this link will be signed out.'
@@ -484,6 +536,10 @@ export default function TemporaryLinkDetailsModal({
         confirmLabel={
           confirmAction === 'revoke'
             ? 'Revoke Link'
+            : confirmAction === 'restore'
+            ? 'Unrevoke Link'
+            : confirmAction === 'regenerate'
+            ? 'Regenerate Link'
             : confirmAction === 'hide'
             ? 'Hide Link'
             : 'Clear History'
