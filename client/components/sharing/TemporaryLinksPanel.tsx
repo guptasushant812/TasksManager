@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Calendar, Check, Clock, Copy, Eye, EyeOff, Plus, ShieldOff } from 'lucide-react';
+import { Calendar, Check, Clock, Copy, Eye, EyeOff, Plus, RefreshCw, RotateCcw, ShieldOff } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { copyToClipboard } from '@/lib/sharingUtils';
 import { showErrorToast, showSuccessToast } from '@/lib/toast';
@@ -14,6 +14,8 @@ interface TemporaryLinksPanelProps {
   onCreateTempLink: () => void;
   onOpenDetails: (link: TemporaryShareLinkItem) => void;
   onRequestRevoke: (link: TemporaryShareLinkItem) => void;
+  onRequestRegenerate?: (link: TemporaryShareLinkItem) => void;
+  onRequestRestore?: (link: TemporaryShareLinkItem) => void;
   onRequestHide: (link: TemporaryShareLinkItem) => void;
   onLinkRepaired?: () => void;
 }
@@ -24,6 +26,8 @@ export default function TemporaryLinksPanel({
   onCreateTempLink,
   onOpenDetails,
   onRequestRevoke,
+  onRequestRegenerate,
+  onRequestRestore,
   onRequestHide,
   onLinkRepaired,
 }: TemporaryLinksPanelProps) {
@@ -83,6 +87,7 @@ export default function TemporaryLinksPanel({
             const hasValidShareUrl =
               Boolean(link.shareUrl) && !/\/status\/(null|undefined)$/i.test(link.shareUrl || '');
             const canCopy = link.effectiveStatus === 'active' && publicEnabled;
+            const canRestore = link.effectiveStatus === 'revoked' && !link.isExpired;
             const canHide =
               link.effectiveStatus === 'expired' || link.effectiveStatus === 'revoked';
 
@@ -101,12 +106,32 @@ export default function TemporaryLinksPanel({
                       icon: <Calendar size={14} strokeWidth={1.75} />,
                       onSelect: () => onOpenDetails(link),
                     },
+                    ...(onRequestRegenerate
+                      ? [
+                          {
+                            id: 'regenerate',
+                            label: 'Regenerate Link',
+                            icon: <RefreshCw size={14} strokeWidth={1.75} />,
+                            onSelect: () => onRequestRegenerate(link),
+                          },
+                        ]
+                      : []),
                     {
                       id: 'revoke',
                       label: 'Revoke Link',
                       icon: <ShieldOff size={14} strokeWidth={1.75} />,
                       variant: 'danger' as const,
                       onSelect: () => onRequestRevoke(link),
+                    },
+                  ]
+                : []),
+              ...(canRestore && onRequestRestore
+                ? [
+                    {
+                      id: 'restore',
+                      label: 'Unrevoke Link',
+                      icon: <RotateCcw size={14} strokeWidth={1.75} />,
+                      onSelect: () => onRequestRestore(link),
                     },
                   ]
                 : []),
