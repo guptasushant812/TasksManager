@@ -201,6 +201,7 @@ export default function AccessManagementTab({
         onOpenDetails={onOpenTempLinkDetails}
         onRequestRevoke={onRequestRevokeTempLink}
         onRequestHide={(item) => setConfirmAction({ type: 'hide_temp_link', item })}
+        onLinkRepaired={onRefreshAll}
       />
 
       <RecipientsPanel
