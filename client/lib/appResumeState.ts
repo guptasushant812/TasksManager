@@ -3,7 +3,7 @@ import { readSharedSession } from '@/lib/sessionManager';
 
 export type NewTaskModalMode = 'manual' | 'ai' | null;
 export type FilterScopeKey = 'dashboard' | 'tasks' | 'followUps';
-export type TaskPanelScope = 'table' | 'followup';
+export type TaskPanelScope = 'dashboard' | 'tasks' | 'followup';
 export type TaskPanelType = 'edit' | 'followup' | 'followupAdd';
 
 const STORAGE_KEYS = {
