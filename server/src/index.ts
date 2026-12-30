@@ -32,7 +32,7 @@ const trustProxyEnv = process.env.TRUST_PROXY;
 if (trustProxyEnv) {
   app.set('trust proxy', trustProxyEnv === 'true' ? true : isNaN(Number(trustProxyEnv)) ? trustProxyEnv : Number(trustProxyEnv));
 } else if (process.env.NODE_ENV === 'production') {
-  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+  app.set('trust proxy', 2);
 } else {
   app.set('trust proxy', false);
 }
