@@ -3,14 +3,18 @@ import { getCachedPasswordUpdatedAt } from '../controllers/settingsController';
 import { isOriginAllowed, getSessionCookieOptions } from '../utils/security';
 import AuthSession from '../models/AuthSession';
 
+export const PRESENCE_TIMEOUT_MS = 5 * 60 * 1000;
+
 export interface CachedSession {
   status: 'active' | 'logged_out' | 'expired' | 'revoked';
   lastActiveAt: number;
+  lastPresenceAt: number;
   timeoutMsSnapshot: number;
   expiresAt: number | null;
   loginAt: number;
   cachedAt: number;
   lastDbActiveUpdate?: number;
+  lastDbPresenceUpdate?: number;
 }
 
 const activeSessionCache = new Map<string, CachedSession>();
@@ -19,6 +23,13 @@ let globalInvalidatedAt = 0;
 
 export function setActiveSessionCache(token: string, sessionData: CachedSession): void {
   activeSessionCache.set(token, sessionData);
+}
+
+export function touchSessionPresenceCache(token: string, now: number): CachedSession | undefined {
+  const existing = activeSessionCache.get(token);
+  if (!existing || existing.status !== 'active') return undefined;
+  existing.lastPresenceAt = Math.max(existing.lastPresenceAt, now);
+  return existing;
 }
 
 export function invalidateSessionCache(token?: string): void {
@@ -175,14 +186,14 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
   if (!sessionData || now - sessionData.cachedAt > 15000) {
     let session = await AuthSession.findOne(
       { sessionToken },
-      'status expiresAt loginAt lastActiveAt timeoutMsSnapshot'
+      'status expiresAt loginAt lastActiveAt lastPresenceAt timeoutMsSnapshot'
     ).lean();
 
     // Fallback: If header token wasn't found in DB but cookie is present and differs, check cookie
     if (!session && cleanCookie && cleanCookie !== sessionToken) {
       const cookieSession = await AuthSession.findOne(
         { sessionToken: cleanCookie },
-        'status expiresAt loginAt lastActiveAt timeoutMsSnapshot'
+        'status expiresAt loginAt lastActiveAt lastPresenceAt timeoutMsSnapshot'
       ).lean();
       if (cookieSession) {
         sessionToken = cleanCookie;
@@ -198,8 +209,13 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
       return;
     }
 
+    const prevCached = activeSessionCache.get(sessionToken);
+    const bothActive = prevCached?.status === 'active' && session.status === 'active';
     const loginAtMs = session.loginAt ? new Date(session.loginAt).getTime() : 0;
-    const lastActiveMs = session.lastActiveAt ? new Date(session.lastActiveAt).getTime() : (loginAtMs || now);
+    const dbLastActiveMs = session.lastActiveAt ? new Date(session.lastActiveAt).getTime() : (loginAtMs || now);
+    const dbLastPresenceMs = session.lastPresenceAt ? new Date(session.lastPresenceAt).getTime() : dbLastActiveMs;
+    const lastActiveMs = bothActive ? Math.max(dbLastActiveMs, prevCached.lastActiveAt) : dbLastActiveMs;
+    const lastPresenceMs = bothActive ? Math.max(dbLastPresenceMs, prevCached.lastPresenceAt) : dbLastPresenceMs;
     const timeoutMsSnapshot =
       typeof session.timeoutMsSnapshot === 'number' && session.timeoutMsSnapshot >= 0
         ? session.timeoutMsSnapshot
@@ -208,10 +224,13 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
     sessionData = {
       status: session.status,
       lastActiveAt: lastActiveMs,
+      lastPresenceAt: lastPresenceMs,
       timeoutMsSnapshot,
       expiresAt: session.expiresAt ? new Date(session.expiresAt).getTime() : null,
       loginAt: loginAtMs,
       cachedAt: now,
+      lastDbActiveUpdate: bothActive ? prevCached.lastDbActiveUpdate : undefined,
+      lastDbPresenceUpdate: bothActive ? prevCached.lastDbPresenceUpdate : undefined,
     };
     activeSessionCache.set(sessionToken, sessionData);
   }
@@ -265,6 +284,32 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
     return;
   }
 
+  const presenceLockAt = sessionData.lastPresenceAt + PRESENCE_TIMEOUT_MS;
+  if (now >= presenceLockAt) {
+    activeSessionCache.delete(sessionToken);
+    const durationSeconds =
+      sessionData.loginAt > 0 ? Math.max(0, Math.round((presenceLockAt - sessionData.loginAt) / 1000)) : 0;
+    await AuthSession.updateOne(
+      { sessionToken, status: 'active' },
+      {
+        $set: {
+          status: 'expired',
+          logoutAt: new Date(presenceLockAt),
+          logoutReason: 'Presence Timeout',
+          durationSeconds,
+        },
+      }
+    ).catch(() => {});
+    res.status(401).json({
+      error: 'SESSION_EXPIRED',
+      code: 'SESSION_EXPIRED',
+      expiredAt: presenceLockAt,
+      reason: 'presence_timeout',
+      message: 'Session has expired after being away from TasksManager.',
+    });
+    return;
+  }
+
   if (sessionData.timeoutMsSnapshot > 0) {
     const lockAt = sessionData.lastActiveAt + sessionData.timeoutMsSnapshot;
     if (now >= lockAt) {
@@ -293,18 +338,21 @@ export async function sessionValidator(req: Request, res: Response, next: NextFu
     }
   }
 
-  // Slide lastActiveAt in memory and persist to MongoDB at most once every 45 seconds
-  sessionData.lastActiveAt = now;
-  const lastActiveUpdate = sessionData.lastDbActiveUpdate || 0;
-  if (now - lastActiveUpdate > 45000) {
-    sessionData.lastDbActiveUpdate = now;
-    const nextExpiresAt =
-      sessionData.timeoutMsSnapshot > 0 ? new Date(now + sessionData.timeoutMsSnapshot) : null;
-    sessionData.expiresAt = nextExpiresAt ? nextExpiresAt.getTime() : null;
-    AuthSession.updateOne(
-      { sessionToken, status: 'active' },
-      { $set: { lastActiveAt: new Date(now), expiresAt: nextExpiresAt } }
-    ).catch(() => {});
+  // Presence heartbeats must not extend the user inactivity clock (lastActiveAt).
+  const isPresenceHeartbeat = req.path === '/settings/session/presence';
+  if (!isPresenceHeartbeat) {
+    sessionData.lastActiveAt = now;
+    const lastActiveUpdate = sessionData.lastDbActiveUpdate || 0;
+    if (now - lastActiveUpdate > 45000) {
+      sessionData.lastDbActiveUpdate = now;
+      const nextExpiresAt =
+        sessionData.timeoutMsSnapshot > 0 ? new Date(now + sessionData.timeoutMsSnapshot) : null;
+      sessionData.expiresAt = nextExpiresAt ? nextExpiresAt.getTime() : null;
+      AuthSession.updateOne(
+        { sessionToken, status: 'active' },
+        { $set: { lastActiveAt: new Date(now), expiresAt: nextExpiresAt } }
+      ).catch(() => {});
+    }
   }
 
   (req as any).sessionToken = sessionToken;
