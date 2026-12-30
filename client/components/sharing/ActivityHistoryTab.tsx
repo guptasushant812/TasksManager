@@ -49,6 +49,7 @@ const EVENT_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'public_link_token_regenerated', label: 'Public link regenerated' },
   { value: 'public_link_visited', label: 'Public link opened' },
   { value: 'temporary_link_created', label: 'Temporary link created' },
+  { value: 'temporary_link_regenerated', label: 'Broken link regenerated' },
   { value: 'temporary_link_updated', label: 'Temporary link updated' },
   { value: 'temporary_link_revoked', label: 'Temporary link revoked' },
   { value: 'temporary_link_visited', label: 'Temporary link opened' },
