@@ -2036,6 +2036,78 @@ export async function getTemporaryLinkHistory(req: Request, res: Response, next:
   }
 }
 
+export async function repairTemporaryLink(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ error: 'Invalid temporary link ID.' });
+      return;
+    }
+
+    const link = await TemporaryShareLink.findOne({
+      _id: id,
+      resourceKey: WORKSPACE_RESOURCE_KEY,
+    }).select('+tokenCiphertext');
+
+    if (!link) {
+      res.status(404).json({ error: 'Temporary link not found.' });
+      return;
+    }
+
+    const now = new Date();
+    const isExpired =
+      link.status === 'expired' || new Date(link.expiresAt).getTime() <= now.getTime();
+    const isRevoked = Boolean(link.revokedAt) || link.status === 'revoked';
+    if (isExpired || isRevoked) {
+      res.status(400).json({ error: 'Cannot repair an expired or revoked temporary link.' });
+      return;
+    }
+
+    const publicLink = await ensurePublicShareLink();
+    const existingRaw = link.tokenCiphertext ? decryptPublicToken(link.tokenCiphertext) : null;
+
+    // Never regenerate a link that is already valid
+    if (existingRaw) {
+      const serialized = serializeTemporaryLink(
+        link.toObject({ virtuals: true }),
+        req,
+        publicLink.isEnabled,
+        0,
+        now
+      );
+      res.json({ link: serialized, repaired: false });
+      return;
+    }
+
+    const newRawToken = generatePublicShareToken();
+    link.tokenHash = hashPublicToken(newRawToken);
+    link.tokenCiphertext = encryptPublicToken(newRawToken);
+    link.tokenPrefix = maskTokenPreview(newRawToken);
+    await link.save();
+
+    await recordShareAudit({
+      req,
+      eventType: 'temporary_link_regenerated',
+      actorType: 'owner',
+      accessMethod: 'public_link',
+      outcome: 'success',
+      temporaryLinkId: link._id,
+      details: 'Link was broken and automatically regenerated on copy',
+    });
+
+    const serialized = serializeTemporaryLink(
+      link.toObject({ virtuals: true }),
+      req,
+      publicLink.isEnabled,
+      0,
+      now
+    );
+    res.json({ link: serialized, repaired: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function hideTemporaryLink(req: Request, res: Response, next: NextFunction) {
   try {
     const { id } = req.params;
