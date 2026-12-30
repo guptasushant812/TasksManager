@@ -32,6 +32,7 @@ const destination = `${backendBase}/api/:path*`;
 const allowedDevOrigins = getDevAllowedOrigins();
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   ...(allowedDevOrigins ? { allowedDevOrigins } : {}),
   experimental: {
     // Allow multi-provider AI fallback requests without Next.js dropping the proxy socket at 30s.
