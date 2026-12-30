@@ -2,12 +2,13 @@ export interface SecurityConfig {
   timeoutMs: number;
 }
 
-export type LockReason = 'first_visit' | 'timeout' | 'manual' | 'password_changed';
+export type LockReason = 'first_visit' | 'timeout' | 'presence_timeout' | 'manual' | 'password_changed';
 
 export interface StoredSession {
   token: string;
   loginAt: number;
   lastActiveAt: number;
+  lastPresenceAt?: number;
   timeoutMsSnapshot: number;
   passwordUpdatedAt?: string | null;
   lockedAt?: number;
@@ -17,6 +18,7 @@ export interface StoredSession {
 export interface SessionStatus {
   isLocked: boolean;
   remainingMs: number;
+  presenceRemainingMs?: number;
   reason: LockReason | null;
   lockedAt?: number;
   timeoutMs: number;
@@ -55,6 +57,8 @@ const LEGACY_STORAGE_KEYS = [
 ] as const;
 
 export const DEFAULT_TIMEOUT_MS = 900000;
+export const PRESENCE_TIMEOUT_MS = 5 * 60 * 1000;
+export const PRESENCE_HEARTBEAT_INTERVAL_MS = 15 * 1000;
 export const TIMEOUT_RESET_TO_LOGIN_MS = 5 * 60 * 1000;
 const BROADCAST_CHANNEL_NAME = 'tasksmanager_session_sync';
 
@@ -179,7 +183,7 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
 
   if (!session || !session.token) {
     if (
-      session?.lockReason === 'timeout' &&
+      (session?.lockReason === 'timeout' || session?.lockReason === 'presence_timeout') &&
       typeof session.lockedAt === 'number' &&
       Date.now() - session.lockedAt >= TIMEOUT_RESET_TO_LOGIN_MS
     ) {
@@ -190,6 +194,7 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
       return {
         isLocked: true,
         remainingMs: 0,
+        presenceRemainingMs: 0,
         reason: 'first_visit',
         timeoutMs,
       };
@@ -198,33 +203,67 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
     return {
       isLocked: true,
       remainingMs: 0,
+      presenceRemainingMs: 0,
       reason: session?.lockReason || 'first_visit',
       lockedAt: session?.lockedAt,
       timeoutMs,
     };
   }
 
-  if (timeoutMs === 0) {
-    return {
-      isLocked: false,
-      remainingMs: Infinity,
-      reason: null,
-      timeoutMs: 0,
-    };
-  }
-
+  const now = Date.now();
   const lastActiveAt = Number(session.lastActiveAt);
   if (!Number.isFinite(lastActiveAt)) {
     return {
       isLocked: true,
       remainingMs: 0,
+      presenceRemainingMs: 0,
       reason: 'manual',
       timeoutMs,
     };
   }
 
+  const rawPresenceAt = Number(session.lastPresenceAt);
+  const lastPresenceAt = Number.isFinite(rawPresenceAt) && rawPresenceAt > 0 ? rawPresenceAt : lastActiveAt;
+  const presenceLockAt = lastPresenceAt + PRESENCE_TIMEOUT_MS;
+
+  if (now >= presenceLockAt) {
+    lockSession('presence_timeout', undefined, presenceLockAt);
+    if (now - presenceLockAt >= TIMEOUT_RESET_TO_LOGIN_MS) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        sessionStorage.removeItem(STORAGE_KEYS.LOCKED_RETURN_URL);
+      } catch {}
+      return {
+        isLocked: true,
+        remainingMs: 0,
+        presenceRemainingMs: 0,
+        reason: 'first_visit',
+        timeoutMs,
+      };
+    }
+    return {
+      isLocked: true,
+      remainingMs: 0,
+      presenceRemainingMs: 0,
+      reason: 'presence_timeout',
+      lockedAt: presenceLockAt,
+      timeoutMs,
+    };
+  }
+
+  const presenceRemainingMs = Math.max(0, presenceLockAt - now);
+
+  if (timeoutMs === 0) {
+    return {
+      isLocked: false,
+      remainingMs: Infinity,
+      presenceRemainingMs,
+      reason: null,
+      timeoutMs: 0,
+    };
+  }
+
   const lockAt = lastActiveAt + timeoutMs;
-  const now = Date.now();
 
   if (now >= lockAt) {
     lockSession('timeout', undefined, lockAt);
@@ -236,6 +275,7 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
       return {
         isLocked: true,
         remainingMs: 0,
+        presenceRemainingMs: 0,
         reason: 'first_visit',
         timeoutMs,
       };
@@ -243,6 +283,7 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
     return {
       isLocked: true,
       remainingMs: 0,
+      presenceRemainingMs: 0,
       reason: 'timeout',
       lockedAt: lockAt,
       timeoutMs,
@@ -252,6 +293,7 @@ export function getSessionStatus(isPublicRoute: boolean = false): SessionStatus 
   return {
     isLocked: false,
     remainingMs: Math.max(0, lockAt - now),
+    presenceRemainingMs,
     reason: null,
     timeoutMs,
   };
@@ -270,6 +312,24 @@ export function recordRealActivity(now: number = Date.now()): void {
   broadcastSessionEvent('activity');
 }
 
+export function recordForegroundPresence(now: number = Date.now()): boolean {
+  if (typeof window === 'undefined') return false;
+  const session = readSharedSession();
+  if (!session || !session.token) return false;
+
+  const prevPresenceAt = Number(session.lastPresenceAt) || Number(session.lastActiveAt) || 0;
+  if (prevPresenceAt > 0 && now - prevPresenceAt < PRESENCE_HEARTBEAT_INTERVAL_MS - 1000) {
+    return false;
+  }
+
+  writeSharedSession({
+    ...session,
+    lastPresenceAt: Math.max(prevPresenceAt, now),
+  });
+  broadcastSessionEvent('presence');
+  return true;
+}
+
 function resolveApiBase(): string {
   const rawApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
   const isLocalApi = Boolean(rawApiUrl && (rawApiUrl.includes('localhost') || rawApiUrl.includes('127.0.0.1')));
@@ -280,7 +340,7 @@ function resolveApiBase(): string {
 
 function notifyBackendSessionLock(
   token: string,
-  reason: 'timeout' | 'manual' | 'password_changed',
+  reason: 'timeout' | 'presence_timeout' | 'manual' | 'password_changed',
   lockedAt: number
 ): void {
   try {
@@ -309,7 +369,7 @@ function notifyBackendSessionLock(
 }
 
 export function lockSession(
-  reason: 'timeout' | 'manual' | 'password_changed',
+  reason: 'timeout' | 'presence_timeout' | 'manual' | 'password_changed',
   returnUrl?: string,
   lockedAt?: number
 ): void {
@@ -393,6 +453,7 @@ export function unlockSession(
     token,
     loginAt: preservedLoginAt,
     lastActiveAt: now,
+    lastPresenceAt: now,
     timeoutMsSnapshot: timeoutMs,
     passwordUpdatedAt: passwordUpdatedAt || null,
   });
@@ -401,7 +462,7 @@ export function unlockSession(
   return token;
 }
 
-export function broadcastSessionEvent(type: 'lock' | 'unlock' | 'activity'): void {
+export function broadcastSessionEvent(type: 'lock' | 'unlock' | 'activity' | 'presence'): void {
   if (typeof window === 'undefined') return;
   try {
     if ('BroadcastChannel' in window) {
