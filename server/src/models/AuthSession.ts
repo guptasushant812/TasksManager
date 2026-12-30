@@ -13,6 +13,8 @@ export interface IAuthSession extends Document {
   loginAtIST?: string;
   lastActiveAt: Date;
   lastActiveAtIST?: string;
+  lastPresenceAt?: Date;
+  lastPresenceAtIST?: string;
   timeoutMsSnapshot: number;
   expiresAt: Date | null;
   expiresAtIST?: string | null;
@@ -38,6 +40,7 @@ const AuthSessionSchema: Schema = new Schema(
     location: { type: String, default: null },
     loginAt: { type: Date, default: Date.now, index: true },
     lastActiveAt: { type: Date, default: Date.now },
+    lastPresenceAt: { type: Date, default: Date.now },
     timeoutMsSnapshot: { type: Number, default: 900000 },
     expiresAt: { type: Date, default: null },
     logoutAt: { type: Date, default: null },
@@ -53,6 +56,6 @@ const AuthSessionSchema: Schema = new Schema(
   { timestamps: true }
 );
 
-applyISTTimestamps(AuthSessionSchema, ['loginAt', 'lastActiveAt', 'expiresAt', 'logoutAt']);
+applyISTTimestamps(AuthSessionSchema, ['loginAt', 'lastActiveAt', 'lastPresenceAt', 'expiresAt', 'logoutAt']);
 
 export default mongoose.model<IAuthSession>('AuthSession', AuthSessionSchema);
