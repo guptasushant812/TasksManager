@@ -27,7 +27,8 @@ import {
 import { useTaskContext } from '@/context/TaskContext';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { lockSession } from '@/lib/sessionManager';
+import { lockSession, logoutSession } from '@/lib/sessionManager';
+import { clearAllResumeAndDraftState } from '@/lib/appResumeState';
 import { useAnimatedPresence } from '@/hooks/useAnimatedPresence';
 
 interface HeaderProps {
@@ -373,10 +374,8 @@ export default function Header({ filters, onTaskCreated }: HeaderProps) {
                   type="button"
                   onClick={() => {
                     setProfileOpen(false);
-                    if (typeof window !== 'undefined') {
-                      sessionStorage.removeItem('lockedReturnUrl');
-                    }
-                    lockSession('manual');
+                    clearAllResumeAndDraftState();
+                    logoutSession();
                     router.replace('/');
                   }}
                   style={{

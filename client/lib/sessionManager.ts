@@ -278,6 +278,36 @@ function resolveApiBase(): string {
     : '';
 }
 
+function notifyBackendSessionLock(
+  token: string,
+  reason: 'timeout' | 'manual' | 'password_changed',
+  lockedAt: number
+): void {
+  try {
+    const fullEndpoint = `${resolveApiBase()}/api/settings/session/lock`;
+    const payload = JSON.stringify({
+      sessionToken: token,
+      reason,
+      logoutAt: lockedAt,
+    });
+
+    if (navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: 'application/json' });
+      navigator.sendBeacon(fullEndpoint, blob);
+    } else {
+      fetch(fullEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-token': token,
+        },
+        credentials: 'include',
+        body: payload,
+      }).catch(() => {});
+    }
+  } catch {}
+}
+
 export function lockSession(
   reason: 'timeout' | 'manual' | 'password_changed',
   returnUrl?: string,
@@ -319,29 +349,25 @@ export function lockSession(
   } catch {}
 
   if (token) {
-    try {
-      const fullEndpoint = `${resolveApiBase()}/api/settings/session/lock`;
-      const payload = JSON.stringify({
-        sessionToken: token,
-        reason,
-        logoutAt: finalLockedAt,
-      });
+    notifyBackendSessionLock(token, reason, finalLockedAt);
+  }
 
-      if (navigator.sendBeacon) {
-        const blob = new Blob([payload], { type: 'application/json' });
-        navigator.sendBeacon(fullEndpoint, blob);
-      } else {
-        fetch(fullEndpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-session-token': token,
-          },
-          credentials: 'include',
-          body: payload,
-        }).catch(() => {});
-      }
-    } catch {}
+  broadcastSessionEvent('lock');
+}
+
+export function logoutSession(): void {
+  if (typeof window === 'undefined') return;
+
+  const session = readSharedSession();
+  const token = session?.token || null;
+
+  try {
+    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    sessionStorage.removeItem(STORAGE_KEYS.LOCKED_RETURN_URL);
+  } catch {}
+
+  if (token) {
+    notifyBackendSessionLock(token, 'manual', Date.now());
   }
 
   broadcastSessionEvent('lock');
