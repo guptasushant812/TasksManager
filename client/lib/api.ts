@@ -96,6 +96,13 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
         const isSessionExpired = err.error === 'SESSION_EXPIRED';
 
         const currentStoredToken = getSessionToken();
+        if (sessionToken && !currentStoredToken) {
+          throw new ApiError(
+            err.message || err.error || 'Your workspace session has expired or is locked.',
+            'auth',
+            res.status
+          );
+        }
         if (sessionToken && currentStoredToken && sessionToken !== currentStoredToken) {
           throw new ApiError('Your session was updated. Please try again.', 'auth', 401);
         }
@@ -105,7 +112,8 @@ export async function apiFetch<T>(path: string, options: FetchOptions = {}): Pro
           clearPasswordUpdatedAt();
         } else if (isSessionExpired) {
           const expiredAt = typeof err.expiredAt === 'number' ? err.expiredAt : undefined;
-          lockSession('timeout', undefined, expiredAt);
+          const lockType = err.reason === 'presence_timeout' ? 'presence_timeout' : 'timeout';
+          lockSession(lockType, undefined, expiredAt);
         } else if (err.error === 'INVALID_SESSION' || err.error === 'UNAUTHORIZED' || err.error === 'LOGGED_OUT') {
           lockSession('manual');
         }
