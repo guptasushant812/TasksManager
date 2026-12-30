@@ -1707,8 +1707,10 @@ function serializeTemporaryLink(
   if ((effectiveStatus === 'active' || effectiveStatus === 'scheduled') && isPublicEnabled && tokenCiphertext) {
     try {
       const rawToken = decryptPublicToken(tokenCiphertext);
-      const origin = getConfiguredAppOrigin(req);
-      shareUrl = `${origin}/status/${rawToken}`;
+      if (rawToken) {
+        const origin = getConfiguredAppOrigin(req);
+        shareUrl = `${origin}/status/${rawToken}`;
+      }
     } catch {
       shareUrl = null;
     }
