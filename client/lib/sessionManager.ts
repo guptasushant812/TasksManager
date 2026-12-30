@@ -381,10 +381,17 @@ export function unlockSession(
   const now = Date.now();
   const { timeoutMs } = getSecurityConfig();
   const token = customToken || '';
+  const existingSession = readSharedSession();
+  const preservedLoginAt =
+    existingSession?.loginAt &&
+    existingSession.lockReason &&
+    existingSession.lockReason !== 'password_changed'
+      ? existingSession.loginAt
+      : now;
 
   writeSharedSession({
     token,
-    loginAt: now,
+    loginAt: preservedLoginAt,
     lastActiveAt: now,
     timeoutMsSnapshot: timeoutMs,
     passwordUpdatedAt: passwordUpdatedAt || null,
