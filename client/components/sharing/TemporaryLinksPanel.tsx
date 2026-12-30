@@ -1,8 +1,9 @@
 'use client';
 import { useState } from 'react';
 import { Calendar, Check, Clock, Copy, Eye, EyeOff, Plus, ShieldOff } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
 import { copyToClipboard } from '@/lib/sharingUtils';
-import { showSuccessToast } from '@/lib/toast';
+import { showErrorToast, showSuccessToast } from '@/lib/toast';
 import { TemporaryShareLinkItem } from '@/types/sharing';
 import ShareActionMenu, { ShareActionMenuItem } from './ShareActionMenu';
 import ShareStatusBadge from './ShareStatusBadge';
@@ -14,6 +15,7 @@ interface TemporaryLinksPanelProps {
   onOpenDetails: (link: TemporaryShareLinkItem) => void;
   onRequestRevoke: (link: TemporaryShareLinkItem) => void;
   onRequestHide: (link: TemporaryShareLinkItem) => void;
+  onLinkRepaired?: () => void;
 }
 
 export default function TemporaryLinksPanel({
@@ -23,8 +25,10 @@ export default function TemporaryLinksPanel({
   onOpenDetails,
   onRequestRevoke,
   onRequestHide,
+  onLinkRepaired,
 }: TemporaryLinksPanelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [repairingId, setRepairingId] = useState<string | null>(null);
 
   return (
     <section aria-labelledby="temp-links-heading" className="share-access-subsection">
@@ -78,7 +82,7 @@ export default function TemporaryLinksPanel({
               !publicEnabled && isEligible ? 'paused' : link.effectiveStatus;
             const hasValidShareUrl =
               Boolean(link.shareUrl) && !/\/status\/(null|undefined)$/i.test(link.shareUrl || '');
-            const canCopy = link.effectiveStatus === 'active' && publicEnabled && hasValidShareUrl;
+            const canCopy = link.effectiveStatus === 'active' && publicEnabled;
             const canHide =
               link.effectiveStatus === 'expired' || link.effectiveStatus === 'revoked';
 
@@ -149,17 +153,52 @@ export default function TemporaryLinksPanel({
                   {canCopy && (
                     <button
                       type="button"
+                      disabled={repairingId === link._id}
                       onClick={async () => {
-                        if (link.shareUrl && (await copyToClipboard(link.shareUrl))) {
-                          setCopiedId(link._id);
-                          showSuccessToast('Temporary link copied to clipboard');
-                          setTimeout(() => setCopiedId(null), 2000);
+                        if (hasValidShareUrl && link.shareUrl) {
+                          if (await copyToClipboard(link.shareUrl)) {
+                            setCopiedId(link._id);
+                            showSuccessToast('Temporary link copied to clipboard');
+                            setTimeout(() => setCopiedId(null), 2000);
+                          }
+                          return;
+                        }
+
+                        setRepairingId(link._id);
+                        try {
+                          const res = await apiFetch<{ link: TemporaryShareLinkItem; repaired: boolean }>(
+                            `/api/sharing/temporary-links/${link._id}/repair`,
+                            { method: 'POST' }
+                          );
+                          const nextUrl = res.link?.shareUrl;
+                          if (nextUrl && (await copyToClipboard(nextUrl))) {
+                            setCopiedId(link._id);
+                            showSuccessToast(
+                              res.repaired
+                                ? 'Previous link was broken and has been regenerated. New link copied to clipboard.'
+                                : 'Temporary link copied to clipboard'
+                            );
+                            setTimeout(() => setCopiedId(null), 2000);
+                          }
+                          onLinkRepaired?.();
+                        } catch (err) {
+                          showErrorToast(
+                            err instanceof Error ? err.message : 'Could not regenerate broken link.'
+                          );
+                        } finally {
+                          setRepairingId(null);
                         }
                       }}
                       className="btn btn-ghost share-compact-btn"
                     >
                       {copiedId === link._id ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : <Copy size={13} strokeWidth={1.75} aria-hidden="true" />}
-                      <span>{copiedId === link._id ? 'Copied' : 'Copy Link'}</span>
+                      <span>
+                        {repairingId === link._id
+                          ? 'Repairing…'
+                          : copiedId === link._id
+                            ? 'Copied'
+                            : 'Copy Link'}
+                      </span>
                     </button>
                   )}
 
