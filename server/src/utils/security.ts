@@ -172,15 +172,27 @@ const allowedOrigins = [
   ...extraOrigins,
 ].filter((item): item is string => Boolean(item));
 
+function isPrivateLanHostname(hostname: string): boolean {
+  if (hostname.endsWith('.local')) return true;
+  const parts = hostname.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = nums;
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
 export function isOriginAllowed(origin?: string): boolean {
   if (!origin) return false;
   try {
     const normalized = normalizeOriginValue(origin);
     const { hostname } = new URL(origin);
+    const isDev = process.env.NODE_ENV !== 'production' && process.env.RENDER !== 'true';
     if (
       (normalized && allowedOrigins.includes(normalized)) ||
       hostname === 'localhost' ||
-      hostname === '127.0.0.1'
+      hostname === '127.0.0.1' ||
+      (isDev && isPrivateLanHostname(hostname))
     ) {
       return true;
     }
