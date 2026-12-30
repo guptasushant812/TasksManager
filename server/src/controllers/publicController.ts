@@ -22,7 +22,7 @@ import {
   WORKSPACE_RESOURCE_KEY,
   ensurePublicShareLink,
   fetchWorkspaceStatusTasks,
-  maskIpAddress,
+  formatFullIpAddress,
   recordShareAudit,
   revokePublicLinkSessions,
 } from '../services/shareAccessService';
@@ -346,7 +346,7 @@ async function ensurePublicVisitorSession(
       temporaryLinkId: temporaryLink ? temporaryLink._id : null,
       tokenVersion: temporaryLink ? null : publicLink.tokenVersion,
       visitorIdHash,
-      ipAddress: maskIpAddress(clientInfo.ipAddress),
+      ipAddress: formatFullIpAddress(clientInfo.ipAddress),
       userAgent: String(req.headers['user-agent'] || '').slice(0, 512),
       browser: clientInfo.browser,
       browserVersion: clientInfo.browserVersion,
