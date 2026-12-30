@@ -40,6 +40,10 @@ test.describe('PasswordGate Immediate Unlock (Phase 1)', () => {
     let summaryResolved = false;
     let tasksResolved = false;
 
+    await page.route('**/api/**', async (route) => {
+      await route.fulfill({ status: 200, json: {} });
+    });
+
     await page.route('**/api/settings/verify-password', async (route) => {
       await route.fulfill({
         status: 200,
@@ -102,6 +106,10 @@ test.describe('PasswordGate Immediate Unlock (Phase 1)', () => {
   });
 
   test('restores unlocked session on page refresh and locks cleanly on manual lock', async ({ page }) => {
+    await page.route('**/api/**', async (route) => {
+      await route.fulfill({ status: 200, json: {} });
+    });
+
     await page.addInitScript(() => {
       localStorage.setItem(
         'tasksmanager_session',
@@ -128,6 +136,9 @@ test.describe('PasswordGate Immediate Unlock (Phase 1)', () => {
       });
     });
     await page.route('**/api/settings/session/lock', async (route) => {
+      await route.fulfill({ status: 200, json: { success: true } });
+    });
+    await page.route('**/api/settings/session/presence', async (route) => {
       await route.fulfill({ status: 200, json: { success: true } });
     });
 
