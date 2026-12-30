@@ -76,7 +76,9 @@ export default function TemporaryLinksPanel({
               link.effectiveStatus === 'active' || link.effectiveStatus === 'scheduled';
             const displayStatus =
               !publicEnabled && isEligible ? 'paused' : link.effectiveStatus;
-            const canCopy = link.effectiveStatus === 'active' && publicEnabled && Boolean(link.shareUrl);
+            const hasValidShareUrl =
+              Boolean(link.shareUrl) && !/\/status\/(null|undefined)$/i.test(link.shareUrl || '');
+            const canCopy = link.effectiveStatus === 'active' && publicEnabled && hasValidShareUrl;
             const canHide =
               link.effectiveStatus === 'expired' || link.effectiveStatus === 'revoked';
 
