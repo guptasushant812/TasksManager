@@ -4023,11 +4023,26 @@ html:not(.dark) .label {
 .scope-dropdown-trigger:hover,
 .scope-dropdown-trigger.active {
   border-color: var(--border-focus);
+  transform: none;
+}
+
+.scope-dropdown-trigger:hover:not(:disabled):not(.is-filtered) {
+  background: var(--bg-hover);
 }
 
 .scope-dropdown-trigger:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-subtle);
+}
+
+.scope-dropdown-trigger.is-filtered:not(:disabled) {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.scope-dropdown-trigger.is-filtered:not(:disabled) .scope-dropdown-chevron {
+  color: var(--accent);
 }
 
 .scope-dropdown-selected-text {
