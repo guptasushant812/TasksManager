@@ -111,7 +111,7 @@ function ScopeDropdown({
             });
           }
         }}
-        className={`scope-dropdown-trigger brutalist-hover ${isOpen ? 'active' : ''} ${disabled ? 'disabled' : ''}`}
+        className={`scope-dropdown-trigger ${isOpen ? 'active' : ''} ${Boolean(value) && !disabled ? 'is-filtered' : ''} ${disabled ? 'disabled' : ''}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={ariaLabel}
@@ -235,14 +235,7 @@ export default function TaskScopeNav({
     filters.year === currentYearStr &&
     filters.month === currentMonthStr;
 
-  const isAllTime =
-    !filters.year &&
-    !filters.month &&
-    !filters.day &&
-    !filters.weekIndex &&
-    !filters.weekStart &&
-    !filters.dateFrom &&
-    !filters.dateTo;
+  const isAllTime = !isToday && !isCurrentMonth;
 
   const isDropdownDisabled = isToday || isCurrentMonth;
 
@@ -324,7 +317,7 @@ export default function TaskScopeNav({
   const handleMonthChange = (val: string) => {
     onFiltersChange({
       month: val,
-      year: filters.year || (val ? currentYearStr : ''),
+      year: filters.year || '',
       weekIndex: undefined,
       weekStart: undefined,
       day: '',
@@ -337,7 +330,7 @@ export default function TaskScopeNav({
   const handleYearChange = (val: string) => {
     onFiltersChange({
       year: val,
-      month: val ? filters.month : '',
+      month: filters.month || '',
       weekIndex: undefined,
       weekStart: undefined,
       day: '',
@@ -608,7 +601,7 @@ export default function TaskScopeNav({
             <div className="scope-active-bar-left">
               <span className="scope-active-label">Active Range:</span>
               <span className="scope-active-value">
-                {SHORT_MONTHS[parseInt(filters.month, 10) - 1]} {filters.year}
+                {SHORT_MONTHS[parseInt(filters.month, 10) - 1]} {filters.year || '(All Years)'}
               </span>
               {selectedWeek && (
                 <span className="scope-active-sub">
@@ -636,33 +629,37 @@ export default function TaskScopeNav({
             </div>
           </div>
 
-          <div className="scope-weeks-header">
-            <span className="scope-weeks-title">
-              Select a Week (Optional)
-            </span>
-          </div>
+          {weeks.length > 0 && (
+            <>
+              <div className="scope-weeks-header">
+                <span className="scope-weeks-title">
+                  Select a Week (Optional)
+                </span>
+              </div>
 
-          <div className="scope-weeks-grid">
-            {weeks.map((week) => {
-              const isSelected = filters.weekIndex === week.index;
-              const dateRange = `${formatDate(week.start)} – ${formatDate(week.end)}`;
-              const conciseRange = formatWeekRange(week.start, week.end);
+              <div className="scope-weeks-grid">
+                {weeks.map((week) => {
+                  const isSelected = filters.weekIndex === week.index;
+                  const dateRange = `${formatDate(week.start)} – ${formatDate(week.end)}`;
+                  const conciseRange = formatWeekRange(week.start, week.end);
 
-              return (
-                <button
-                  key={week.index}
-                  type="button"
-                  className={`scope-week-btn brutalist-hover ${isSelected ? 'active' : ''}`}
-                  onClick={() => handleWeekSelect(week.index, week.start, week.end)}
-                  aria-pressed={isSelected}
-                >
-                  <span className="scope-week-label">Week {week.index}</span>
-                  <span className="scope-week-dates scope-week-dates-full">{dateRange}</span>
-                  <span className="scope-week-dates scope-week-dates-compact">{conciseRange}</span>
-                </button>
-              );
-            })}
-          </div>
+                  return (
+                    <button
+                      key={week.index}
+                      type="button"
+                      className={`scope-week-btn brutalist-hover ${isSelected ? 'active' : ''}`}
+                      onClick={() => handleWeekSelect(week.index, week.start, week.end)}
+                      aria-pressed={isSelected}
+                    >
+                      <span className="scope-week-label">Week {week.index}</span>
+                      <span className="scope-week-dates scope-week-dates-full">{dateRange}</span>
+                      <span className="scope-week-dates scope-week-dates-compact">{conciseRange}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           {selectedWeek && (
             <div className="scope-days-section animate-slide-down">
