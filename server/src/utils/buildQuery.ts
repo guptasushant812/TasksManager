@@ -110,18 +110,20 @@ export function buildQuery(query: ParsedQs): TaskQuery {
     }
   }
 
-  // Month filter (requires year)
-  if (
-    query.month && typeof query.month === 'string' &&
-    query.year && typeof query.year === 'string' &&
-    !dateFrom && !dateTo
-  ) {
-    const yr = parseInt(query.year, 10);
+  // Month filter (supports both specific year and "All Years")
+  if (query.month && typeof query.month === 'string' && !dateFrom && !dateTo) {
     const mo = parseInt(query.month, 10); // 1-based
-    if (!isNaN(yr) && !isNaN(mo)) {
-      const start = new Date(Date.UTC(yr, mo - 1, 1));
-      const end = new Date(Date.UTC(yr, mo, 0, 23, 59, 59, 999));
-      filter.date = { $gte: start, $lte: end };
+    if (!isNaN(mo) && mo >= 1 && mo <= 12) {
+      if (query.year && typeof query.year === 'string') {
+        const yr = parseInt(query.year, 10);
+        if (!isNaN(yr)) {
+          const start = new Date(Date.UTC(yr, mo - 1, 1));
+          const end = new Date(Date.UTC(yr, mo, 0, 23, 59, 59, 999));
+          filter.date = { $gte: start, $lte: end };
+        }
+      } else {
+        filter.$expr = { $eq: [{ $month: '$date' }, mo] };
+      }
     }
   }
 
